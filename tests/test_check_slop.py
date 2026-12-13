@@ -887,6 +887,29 @@ class LinterBehaviorTests(unittest.TestCase):
             )
             self.assertEqual(bad_prof.returncode, 2)
 
+    def test_editorial_cliche_metaphors_and_symbolism(self) -> None:
+        sloppy = (
+            "## Момент перелома: 5-часовые лимиты\n\n"
+            "Под каждый канал потребовались свои предохранители:\n\n"
+            "- Упрощать условия ради красивого слогана.\n"
+            "- Вычищать ритм до сухого учебника.\n\n"
+            "Очень быстро начала регулярно упираться в 5-часовые и недельные лимиты. Почти везде уперлась в три ограничения.\n"
+        )
+        res = check_slop.check_text(sloppy, path="habr.md", rules=self.rules, profile="article")
+        hits = {(f.line, f.rule_id) for f in res}
+        self.assertIn((1, "slop-symbolism"), hits)
+        self.assertIn((3, "slop-cliche-metaphor"), hits)
+        self.assertIn((5, "slop-cliche-metaphor"), hits)
+        self.assertIn((6, "slop-cliche-metaphor"), hits)
+        self.assertEqual(sum(1 for f in res if f.line == 8 and f.rule_id == "slop-cliche-metaphor"), 2)
+
+        literal_ok = (
+            "В блоке питания перегорел предохранитель на 10 А.\n\n"
+            "История реже упирается в лимит контекста, а школьный учебник лежит на столе.\n\n"
+            "Разговор начали точкой перелома и перешли к цифрам.\n"
+        )
+        self.assertEqual(check_slop.check_text(literal_ok, path="clean.md", rules=self.rules, profile="article"), [])
+
 
 if __name__ == "__main__":
     unittest.main()

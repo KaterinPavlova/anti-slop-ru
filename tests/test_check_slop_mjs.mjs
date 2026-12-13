@@ -557,6 +557,33 @@ test("Round 2 nitpicker regressions: parity on TSX, Markdown, BOM, YAML, CLI, an
     );
     assert.equal(stagedSub.status, 0);
     assert.ok(JSON.parse(stagedSub.stdout).findings.some((f) => f.rule_id === "slop-intro-in-practice"));
+
+    // 7. Editorial cliches & symbolism parity (without noisy literal hardware/tech false positives)
+    const sloppyEditorial = [
+      "## Момент перелома: 5-часовые лимиты",
+      "",
+      "Под каждый канал потребовались свои предохранители:",
+      "",
+      "- Упрощать условия ради красивого слогана.",
+      "- Вычищать ритм до сухого учебника.",
+      "",
+      "Очень быстро начала регулярно упираться в 5-часовые и недельные лимиты. Почти везде уперлась в три ограничения.",
+    ].join("\n") + "\n";
+    const editorialIds = checkText(sloppyEditorial, { path: "habr.md", rules, profile: "article" }).map((f) => `${f.line}:${f.rule_id}`);
+    assert.ok(editorialIds.includes("1:slop-symbolism"));
+    assert.ok(editorialIds.includes("3:slop-cliche-metaphor"));
+    assert.ok(editorialIds.includes("5:slop-cliche-metaphor"));
+    assert.ok(editorialIds.includes("6:slop-cliche-metaphor"));
+    assert.equal(editorialIds.filter((x) => x === "8:slop-cliche-metaphor").length, 2);
+
+    const literalClean = [
+      "В блоке питания перегорел предохранитель на 10 А.",
+      "",
+      "История реже упирается в лимит контекста, а школьный учебник лежит на столе.",
+      "",
+      "Разговор начали точкой перелома и перешли к цифрам.",
+    ].join("\n") + "\n";
+    assert.deepEqual(checkText(literalClean, { path: "clean.md", rules, profile: "article" }), []);
   } finally {
     fs.rmSync(symTmp, { recursive: true, force: true });
   }
