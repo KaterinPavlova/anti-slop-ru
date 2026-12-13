@@ -1,0 +1,42 @@
+{
+  "profile": "landing",
+  "packs": [],
+  "yo": "mixed",
+  "semicolon": "warn",
+  "lists": "strict",
+  "cluster_threshold": 3,
+  "ignore_quotes": true,
+  "error_rules": [
+    "slop-live-bundle",
+    "bur-marketing-cliches"
+  ],
+  "rules_severity": {
+    "typo-list-period": "WARN"
+  },
+  "ignore_rules": [
+    "slop-empty-buzzwords"
+  ],
+  "ignore_words": [
+    "экосистема плагинов"
+  ],
+  "ignore_paths": [
+    "CHANGELOG.md",
+    "docs/archive/**"
+  ],
+  "custom_rules": [
+    {
+      "id": "custom-kak-pravilo",
+      "label": "на регулярной основе",
+      "severity": "WARN",
+      "profiles": ["article", "landing", "social", "docs", "strict"],
+      "pattern": "\\bна\\s+регулярн\\w*\\s+основ\\w*\\b",
+      "flags": ["IGNORECASE"],
+      "why": "Канцеляризм вместо прямого указания периодичности.",
+      "replace_with": "«каждый день», «раз в неделю».",
+      "examples": {
+        "bad": ["Команда собирает отчет на регулярной основе."],
+        "good": ["Команда собирает отчет каждую пятницу."]
+      }
+    }
+  ]
+}

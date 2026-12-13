@@ -1,0 +1,29 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Run Python tests
+        run: python3 -m unittest discover -s tests -v
+      - name: Run Node tests
+        run: node --test tests/test_check_slop_mjs.mjs
+      - name: Check repo privacy hygiene
+        run: python3 scripts/check_private.py
+      - name: Strict self-lint
+        run: |
+          python3 scripts/check_slop.py --strict --packs all README.md AGENTS.md hooks/README.md rules/README.md skills/anti-slop/SKILL.md skills/anti-slop/references/onboarding.md skills/human-voice/SKILL.md skills/product-copy/SKILL.md skills/reader-critic/SKILL.md
+          node scripts/check_slop.mjs --strict --packs all README.md AGENTS.md hooks/README.md rules/README.md skills/anti-slop/SKILL.md skills/anti-slop/references/onboarding.md skills/human-voice/SKILL.md skills/product-copy/SKILL.md skills/reader-critic/SKILL.md

@@ -1,0 +1,29 @@
+{
+  "name": "anti-slop-ru",
+  "version": "0.1.0",
+  "description": "Русскоязычные анти-слоп регулярки, CLI-линтер, PostToolUse-хуки и скиллы для локального ИИ-харнеса.",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "anti-slop-ru": "./scripts/check_slop.mjs"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "test": "node --test tests/test_check_slop_mjs.mjs",
+    "lint": "node scripts/check_slop.mjs"
+  },
+  "files": [
+    "scripts/",
+    "skills/",
+    "hooks/",
+    "rules/",
+    "README.md",
+    "LICENSE"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/KaterinPavlova/anti-slop-ru.git"
+  }
+}
