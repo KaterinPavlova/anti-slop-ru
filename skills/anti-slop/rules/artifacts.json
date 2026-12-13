@@ -8,13 +8,14 @@
       "label": "служебный токен или разметка чат-бота",
       "severity": "ERROR",
       "profiles": ["article", "landing", "social", "docs", "strict"],
-      "pattern": "<think>|</think>|:::writing\\{|<\\|im_end\\|>|<\\|end\\|>|\\b(?:oaicite|oai_citation|contentReference|attributableIndex|grok_card|grok_render_citation_card_json|ppl-ai-file-upload|turn\\d+search\\d+)\\b|【\\d+†[^】]*】",
+      "pattern": "<think>|</think>|:::writing\\{|<\\|im_end\\|>|<\\|end\\|>|\\b(?:oaicite|oai_citation|contentReference|attributableIndex|grok_card|grok_render_citation_card_json|ppl-ai-file-upload|turn\\d+(?:search|view|fetch|file)\\d+|citeturn\\d+[a-z]+\\d+|attached_file)\\b|【\\d+†[^】]*】",
       "flags": [],
       "why": "Служебные теги рассуждений и ссылки веб-поиска моделей попали в текст при копипасте из интерфейса чата.",
       "replace_with": "Удалите служебный маркер (блок рассуждения между <think> и </think> целиком; внешнюю обертку :::writing — сохраняя текст внутри).",
       "examples": {
         "bad": [
           "Запрос выполняется за 200 мс oaicite turn0search0 и 【4†source】.",
+          "Синтетический текст с citeturn0search1, turn1view2 и attached_file.",
           "<think>Проверим структуру ответа</think>"
         ],
         "good": [

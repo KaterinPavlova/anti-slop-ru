@@ -16,6 +16,7 @@ import json
 import math
 import re
 import sys
+from collections import Counter
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -50,6 +51,40 @@ VOICE_RX = re.compile(
 )
 INITIAL_RX = re.compile(r"(?<![А-Яа-яЁёA-Za-z0-9_])([А-ЯЁA-Z])\.")
 SENT_SPLIT_RX = re.compile(r"(?<=[.!?…])\s+(?=[«\"(\[]?[А-ЯЁA-Z0-9])")
+ANY_SENT_SPLIT_RX = re.compile(r"(?<=[.!?…])(?:[«\"'\])]*)\s+")
+QUOTED_SPEECH_RX = re.compile(r'"[^"\n]*"|«[^»\n]*»')
+_CYR_WB_L = r"(?<![А-Яа-яЁёA-Za-z0-9_-])"
+_CYR_WB_R = r"(?![А-Яа-яЁёA-Za-z0-9_-])"
+MODAL_RX = re.compile(
+    _CYR_WB_L
+    + r"(?:не\s+менее|не\s+более|при\s+условии|не|ни|нельзя|только|если|"
+    r"может|могут|возможно|вероятно|примерно|чаще|обычно|иногда|редко|"
+    r"всегда|никогда|надо|нужно|следует|обязан(?:а|о|ы)?|должен|должна|должно|должны)"
+    + _CYR_WB_R,
+    re.I,
+)
+CAUSALITY_RX = re.compile(
+    _CYR_WB_L
+    + r"(?:потому\s+что|поэтому|из-за|благодаря|вследствие|прив(?:ел|ёл|ела|ело|ели)\s+к)"
+    + _CYR_WB_R,
+    re.I,
+)
+INFORMAL_ADDRESS_RX = re.compile(
+    _CYR_WB_L + r"(?:ты|тебя|тебе|тобой|тобою|тво(?:й|я|е|ё|и|его|ей|ему|ем|ём|им|ими|их|ю))" + _CYR_WB_R,
+    re.I,
+)
+FORMAL_ADDRESS_RX = re.compile(
+    _CYR_WB_L + r"(?:вы|вас|вам|вами|ваш(?:а|е|и|его|ей|ему|ем|ём|им|ими|их|у)?)" + _CYR_WB_R,
+    re.I,
+)
+PAIRED_RELATIONS = (
+    ("на входе … на выходе", re.compile(_CYR_WB_L + r"на\s+входе" + _CYR_WB_R, re.I), re.compile(_CYR_WB_L + r"на\s+выходе" + _CYR_WB_R, re.I)),
+    ("с одной стороны … с другой стороны", re.compile(_CYR_WB_L + r"с\s+одной\s+стороны" + _CYR_WB_R, re.I), re.compile(_CYR_WB_L + r"с\s+другой\s+стороны" + _CYR_WB_R, re.I)),
+    ("сначала … потом", re.compile(_CYR_WB_L + r"сначала" + _CYR_WB_R, re.I), re.compile(_CYR_WB_L + r"потом" + _CYR_WB_R, re.I)),
+    ("либо … либо", re.compile(_CYR_WB_L + r"либо" + _CYR_WB_R, re.I), re.compile(_CYR_WB_L + r"либо" + _CYR_WB_R, re.I)),
+    ("если … то", re.compile(_CYR_WB_L + r"если" + _CYR_WB_R, re.I), re.compile(_CYR_WB_L + r"то" + _CYR_WB_R, re.I)),
+    ("чем … тем", re.compile(_CYR_WB_L + r"чем" + _CYR_WB_R, re.I), re.compile(_CYR_WB_L + r"тем" + _CYR_WB_R, re.I)),
+)
 
 
 @dataclass(frozen=True)
@@ -183,11 +218,143 @@ def compare_shapes(before: ShapeMetrics, after: ShapeMetrics) -> dict[str, objec
     }
 
 
+def _protect_abbreviations(text: str) -> tuple[str, str]:
+    guard = "\x00"
+    work = text
+    for abbr in ABBREV_WORDS:
+        work = work.replace(abbr + ".", abbr + guard)
+    work = INITIAL_RX.sub(r"\1" + guard, work)
+    return work, guard
+
+
+def _split_all_sentences(prose: str) -> list[str]:
+    """Разбивает текст на предложения (включая однословные) и абзацы без ложного разрыва сокращений."""
+    work, guard = _protect_abbreviations(prose)
+    out: list[str] = []
+    for para in re.split(r"\n\s*\n", work):
+        para = para.strip()
+        if not para:
+            continue
+        for part in ANY_SENT_SPLIT_RX.split(para):
+            restored = part.replace(guard, ".").strip()
+            if restored:
+                out.append(restored)
+    return out
+
+
+def _strip_question_sentences(prose: str) -> str:
+    return "\n".join(
+        s for s in _split_all_sentences(prose)
+        if not re.search(r'\?[«"\')\]\s]*$', s)
+    )
+
+
+def _count_tokens(pattern: re.Pattern[str], text: str) -> Counter[str]:
+    return Counter(re.sub(r"\s+", " ", m.group(0)).strip().casefold() for m in pattern.finditer(text))
+
+
+def _address_register(prose: str) -> str:
+    unquoted = QUOTED_SPEECH_RX.sub(" ", prose)
+    has_informal = bool(INFORMAL_ADDRESS_RX.search(unquoted))
+    has_formal = bool(FORMAL_ADDRESS_RX.search(unquoted))
+    if has_informal and has_formal:
+        return "mixed"
+    if has_informal:
+        return "informal"
+    if has_formal:
+        return "formal"
+    return "none"
+
+
+def _intact_pair_count(sentences: list[str], rx1: re.Pattern[str], rx2: re.Pattern[str]) -> int:
+    count = 0
+    for s in sentences:
+        m1 = rx1.search(s)
+        if m1 and rx2.search(s, m1.end()):
+            count += 1
+    return count
+
+
+def _has_split_pair(sentences: list[str], rx1: re.Pattern[str], rx2: re.Pattern[str]) -> bool:
+    for idx in range(len(sentences) - 1):
+        if rx1.search(sentences[idx]) and rx2.search(sentences[idx + 1]):
+            return True
+    return False
+
+
+def compare_fidelity(
+    before_raw: str,
+    after_raw: str,
+    *,
+    before_path: str = "<before>",
+    after_path: str = "<after>",
+) -> dict[str, object]:
+    """Проверяет сдвиг модальности/отрицаний, новую причинность, смену ты/вы и разрыв парных связей."""
+    before_prose = extract_prose_text(before_raw, path=before_path)
+    after_prose = extract_prose_text(after_raw, path=after_path)
+
+    issues: list[str] = []
+
+    b_mod = _count_tokens(MODAL_RX, _strip_question_sentences(before_prose))
+    a_mod = _count_tokens(MODAL_RX, _strip_question_sentences(after_prose))
+    mod_missing = sorted((b_mod - a_mod).elements())
+    mod_added = sorted((a_mod - b_mod).elements())
+    if mod_missing and mod_added:
+        issues.append(
+            f"сдвинулись маркеры модальности или отрицания (исчезли: {', '.join(mod_missing)}; появились: {', '.join(mod_added)})"
+        )
+    elif mod_missing:
+        issues.append(f"исчезли маркеры модальности, условий или отрицания: {', '.join(mod_missing)}")
+    elif mod_added:
+        issues.append(f"появились новые маркеры модальности, условий или отрицания: {', '.join(mod_added)}")
+
+    b_causal = _count_tokens(CAUSALITY_RX, before_prose)
+    a_causal = _count_tokens(CAUSALITY_RX, after_prose)
+    causal_added: list[str] = []
+    if sum(a_causal.values()) > sum(b_causal.values()):
+        causal_added = sorted((a_causal - b_causal).elements())
+        if causal_added:
+            issues.append(f"добавлена причинная связь, которой не было в исходнике: {', '.join(causal_added)}")
+
+    addr_before = _address_register(before_prose)
+    addr_after = _address_register(after_prose)
+    addr_labels = {"informal": "на «ты»", "formal": "на «вы»", "mixed": "смешанное", "none": "без обращения"}
+    if addr_after == "mixed" and addr_before != "mixed":
+        issues.append("после правки смешались обращения на «ты» и «вы»")
+    elif addr_before in ("informal", "formal") and addr_after in ("informal", "formal") and addr_before != addr_after:
+        issues.append(f"сменилось обращение к читателю (было {addr_labels[addr_before]}, стало {addr_labels[addr_after]})")
+
+    b_sents = _split_all_sentences(before_prose)
+    a_sents = _split_all_sentences(after_prose)
+    broken_pairs: list[str] = []
+    for label, rx1, rx2 in PAIRED_RELATIONS:
+        b_intact = _intact_pair_count(b_sents, rx1, rx2)
+        if b_intact == 0:
+            continue
+        a_intact = _intact_pair_count(a_sents, rx1, rx2)
+        if a_intact < b_intact and _has_split_pair(a_sents, rx1, rx2):
+            broken_pairs.append(label)
+            issues.append(f"разорвана точкой парная конструкция «{label}»")
+
+    return {
+        "ok": not issues,
+        "issues": issues,
+        "details": {
+            "modality_missing": mod_missing,
+            "modality_added": mod_added,
+            "causality_added": causal_added,
+            "address_before": addr_before,
+            "address_after": addr_after,
+            "broken_pairs": broken_pairs,
+        },
+    }
+
+
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description="Проверка ритма и синтаксического разнообразия текста до и после редактуры.")
     ap.add_argument("paths", nargs="+", help="файлы для замера (либо два файла при --compare)")
-    ap.add_argument("--compare", action="store_true", help="сравнить ритм ДО (первый файл) и ПОСЛЕ (второй файл)")
-    ap.add_argument("--strict", action="store_true", help="возвращать код 1 при обнаружении уплощения в режиме --compare")
+    ap.add_argument("--compare", action="store_true", help="сравнить ритм и смысловые инварианты ДО (первый файл) и ПОСЛЕ (второй файл)")
+    ap.add_argument("--strict", action="store_true", help="возвращать код 1 при обнаружении уплощения или сдвига инвариантов в режиме --compare")
     ap.add_argument("--format", choices=("text", "json"), default="text", help="формат вывода")
     return ap
 
@@ -198,16 +365,29 @@ def main(argv: list[str] | None = None) -> int:
         print("Режим --compare требует ровно два пути: <ДО> <ПОСЛЕ>.", file=sys.stderr)
         return 2
 
+    raw_texts: list[str] = []
     metrics: list[ShapeMetrics] = []
     for raw_path in args.paths:
         p = Path(raw_path)
         if not p.is_file():
             print(f"Файл не найден: {p}", file=sys.stderr)
             return 2
-        metrics.append(analyze_text(p.read_text(encoding="utf-8", errors="replace"), path=str(p)))
+        raw = p.read_text(encoding="utf-8", errors="replace")
+        raw_texts.append(raw)
+        metrics.append(analyze_text(raw, path=str(p)))
 
     if args.compare:
         verdict = compare_shapes(metrics[0], metrics[1])
+        fidelity = compare_fidelity(
+            raw_texts[0],
+            raw_texts[1],
+            before_path=str(args.paths[0]),
+            after_path=str(args.paths[1]),
+        )
+        verdict["fidelity_ok"] = fidelity["ok"]
+        verdict["fidelity_issues"] = fidelity["issues"]
+        verdict["fidelity"] = fidelity["details"]
+        has_issue = bool(verdict["flattened"] or not verdict["fidelity_ok"])
         payload = {"before": asdict(metrics[0]), "after": asdict(metrics[1]), "verdict": verdict}
         if args.format == "json":
             print(json.dumps(payload, ensure_ascii=False, indent=2))
@@ -218,10 +398,14 @@ def main(argv: list[str] | None = None) -> int:
             d = verdict["deltas"]
             print(f"Дельта: слов {d['words_pct']}%, p90 {d['p90_pct']}%, ст.откл {d['sd_pct']}%, перепад {d['step_pct']}%, придаточные {d['subord_pct']}%")
             if verdict["flattened"]:
-                print("Предупреждение: текст стал заметно более плоским — " + "; ".join(verdict["reasons"]))
+                print("Предупреждение (ритм): текст стал заметно более плоским — " + "; ".join(verdict["reasons"]))
             else:
-                print("Ок: живой перепад длин и разнообразие фраз сохранены.")
-        return 1 if (args.strict and verdict["flattened"]) else 0
+                print("Ок (ритм): живой перепад длин и разнообразие фраз сохранены.")
+            if not verdict["fidelity_ok"]:
+                print("Предупреждение (инварианты): " + "; ".join(verdict["fidelity_issues"]))
+            else:
+                print("Ок (инварианты): модальность, причинность, обращение и парные связи сохранены.")
+        return 1 if (args.strict and has_issue) else 0
 
     if args.format == "json":
         print(json.dumps([asdict(m) for m in metrics], ensure_ascii=False, indent=2))

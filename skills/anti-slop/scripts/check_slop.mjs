@@ -72,9 +72,42 @@ export const PROFILES = {
   strict: { yo: "mixed", semicolon: "error", lists: "strict", stars: true, plainText: false, strictExit: true },
 };
 
-const HIDDEN_ARTIFACT_RX = /[\ue200-\ue202]/;
+const HIDDEN_ARTIFACT_RX = /[\u00ad\u200b\u200c\u200e\u200f\u202a-\u202e\u2060-\u206f\ufeff\ue200-\ue204]|(?<=[A-Za-zА-Яа-яЁё0-9 \t])\u200d|\u200d(?=[A-Za-zА-Яа-яЁё0-9 \t])/u;
 const NARROW_WORD_SPACE_RX = /(?<=[\p{L}])\u202f(?=[\p{L}])/u;
-const LEAKED_URL_RX = /sandbox:\/mnt\/data\/|utm_source=(?:openai|chatgpt\.com)/i;
+const LEAKED_URL_RX = /sandbox:\/|vertexaisearch\.cloud\.google\.com\/grounding-api-redirect|utm_source=(?:openai|chatgpt(?:\.com)?)(?![A-Za-z0-9_-])/i;
+const MIXED_TOKEN_RX = /[A-Za-zА-Яа-яЁё]+/g;
+const LATIN_LETTER_RX = /[A-Za-z]/;
+const JS_ESCAPE_RX = /\\(?:[nrtbfv'"\\]|u[0-9a-fA-F]{4}|x[0-9a-fA-F]{2})/g;
+const BOLD_LIST_ITEM_RX = /^\s*(?:[-*+]|\d+\.)\s+\*\*[^*\n]{1,80}(?:\*\*\s*[:.—]|\s*[:.]\*\*)\s+\S/;
+const QUOTED_SPAN_RX = /"[^"\n]*"|«[^»\n]*»/g;
+const COMMENT_SEP_RX = /^[ \t]*---[ \t]*comment\b/i;
+const FRAG_ABBREV_RX = /(?<![A-Za-zА-Яа-яЁё0-9_])(?:т\.\s*д|т\.\s*п|т\.\s*е|т\.\s*к|и\.\s*о|см|напр|стр|рис|табл|гг|вв|г|в|руб|коп|млн|млрд|тыс|проф|акад|англ|др|пр)\./giu;
+const FRAG_INITIAL_RX = /(?<![A-Za-zА-Яа-яЁё0-9_])([А-ЯЁA-Z])\./gu;
+const FRAG_SENT_SPLIT_RX = /(?<=[.!?…])(?:[«"'\])]*)\s+/;
+const FRAG_WORD_RX = /[A-Za-zА-Яа-яЁё0-9]+/g;
+const FRAG_VERB_ENDING_RX = /(?:ться|тся|[аяеиоуы]ть|[дсзй]ти|чь|чься|ешь|[её]шь|ишь|ете|[её]те|ите|емся|[её]мся|имся|ем|[её]м|им|утся|ются|атся|ятся|ут|ют|ется|[её]тся|ится|ет|[её]т|ит|(?:ал|ял|ел|ил|ол|ул|ыл)(?:ся|ась|ось|ись|а|о|и)?|(?:ш|м|в|н|с|з|р|г|б|п|д|т)(?:ла|ло|ли|лась|лось|лись)|[аяеиоуы]ю|ую|усь|юсь|(?:ен|ена|ено|ены|[её]н|[её]на|[её]но|[её]ны))$/i;
+const FRAG_SPECIAL_VERBS = new Set([
+  "могу", "смогу", "хочу", "пишу", "вижу", "сижу", "иду", "жду", "беру", "скажу", "напишу", "покажу",
+  "шел", "шёл", "шла", "шло", "шли", "вышел", "вышла", "вышло", "вышли",
+  "пришел", "пришёл", "пришла", "пришло", "пришли", "ушел", "ушёл", "ушла", "ушло", "ушли",
+  "пошел", "пошёл", "пошла", "пошло", "пошли", "прошел", "прошёл", "прошла", "прошло", "прошли",
+  "нашел", "нашёл", "нашла", "нашло", "нашли", "дошел", "дошёл", "дошла", "дошло", "дошли",
+  "мог", "смог", "могла", "смогла", "могло", "смогло", "могли", "смогли",
+  "помог", "помогла", "помогло", "помогли", "стал", "стала", "стало", "стали",
+  "дал", "дала", "дало", "дали", "взял", "взяла", "взяло", "взяли",
+]);
+const FRAG_PREDICATIVES = new Set([
+  "безразлично", "больно", "будет", "буду", "будут", "был", "была", "были", "было",
+  "важно", "возможно", "готово", "готов", "готова", "готовы", "достаточно", "жаль",
+  "интересно", "можно", "мочь", "надо", "нельзя", "непонятно", "нужно", "нужен", "нужна", "нужны",
+  "обидно", "понятно", "помочь", "пора", "приятно", "стыдно", "страшно", "трудно",
+  "хватит", "ясно", "есть", "нет", "это", "проще", "лучше", "хуже", "быстрее", "верно", "точно",
+]);
+const FRAG_ABSTRACT_TERMS = new Set([
+  "будущее", "важность", "выбор", "возможность", "вопрос", "итог", "ключ", "магия",
+  "подход", "проблема", "причина", "решение", "результат", "сила", "смысл", "трата",
+  "уровень", "факт", "цена", "ценность", "шанс", "ошибка",
+]);
 const HTML_ENTITY_RX = /&(?:mdash|ndash|laquo|raquo|nbsp|ldquo|rdquo);/;
 const CAPS_RUN_RX = /(?:^|(?<=[\s(*_«„"'—–-]))([А-ЯЁ]{2,}(?:[\s,:-]+[А-ЯЁ]{2,}){2,})(?=$|[\s.,!?:;*_ )»"'\n—–-])/gu;
 const CAPS_WORD_RX = /[А-ЯЁ]{2,}/g;
@@ -1923,15 +1956,17 @@ function checkArtifacts(filePath, proseEntries, isCodeOrData, ext, ignoredPhrase
     const noCode = raw.replace(ANTISLOP_COMMENT_RX, " ").replace(INLINE_CODE_RX, " ");
     const maskedRaw = maskIgnoredPhrases(noCode, ignoredPhrases);
 
-    if (!isLineSuppressed(ignoreMap, lineNo, "artifact-hidden-char") && HIDDEN_ARTIFACT_RX.test(maskedRaw)) {
+    const mHid = maskedRaw.match(HIDDEN_ARTIFACT_RX);
+    if (!isLineSuppressed(ignoreMap, lineNo, "artifact-hidden-char") && mHid) {
+      const hex = mHid[0].codePointAt(0).toString(16).toUpperCase().padStart(4, "0");
       out.push({
         path: filePath,
         line: lineNo,
         level: "ERROR",
         rule_id: "artifact-hidden-char",
-        message: "скрытый служебный символ цитирования чат-бота",
-        match: "U+E200..U+E202",
-        why: "Невидимый Unicode-маркер остается после копирования ответа из чат-бота.",
+        message: `скрытый служебный или управляющий символ (U+${hex})`,
+        match: `U+${hex}`,
+        why: "Невидимый Unicode-маркер (zero-width, bidi, мягкий перенос или метка чат-бота) остается после копипаста.",
         replace_with: "Удалите скрытые символы из строки (перенаберите пробел/текст).",
       });
     }
@@ -1956,9 +1991,30 @@ function checkArtifacts(filePath, proseEntries, isCodeOrData, ext, ignoredPhrase
         rule_id: "artifact-leaked-url",
         message: `служебная ссылка или UTM-метка чат-бота: «${mUrl[0]}»`,
         match: mUrl[0],
-        why: "В тексте осталась песочница sandbox:/mnt/data или метка перехода из чат-интерфейса.",
+        why: "В тексте осталась ссылка песочницы sandbox:/, редирект поиска или метка перехода из чат-интерфейса.",
         replace_with: "Замените на реальную опубликованную ссылку и уберите служебный utm_source.",
       });
+    }
+    if (!isLineSuppressed(ignoreMap, lineNo, "artifact-mixed-script")) {
+      let mixedSrc = maskIgnoredPhrases(stripNonProseSpans(raw), ignoredPhrases);
+      if (isCodeOrData) mixedSrc = mixedSrc.replace(JS_ESCAPE_RX, " ");
+      MIXED_TOKEN_RX.lastIndex = 0;
+      for (const mTok of mixedSrc.matchAll(MIXED_TOKEN_RX)) {
+        const tok = mTok[0];
+        if (LATIN_LETTER_RX.test(tok) && CYRILLIC_RX.test(tok)) {
+          out.push({
+            path: filePath,
+            line: lineNo,
+            level: "ERROR",
+            rule_id: "artifact-mixed-script",
+            message: `в одном слове смешаны латиница и кириллица: «${tok}»`,
+            match: tok,
+            why: "Подмененная буква из другого алфавита ломает чтение и поиск (артефакт OCR или генерации).",
+            replace_with: "Замените подмененную букву символом нужного алфавита.",
+          });
+          break;
+        }
+      }
     }
     if (checkEntities && !isLineSuppressed(ignoreMap, lineNo, "artifact-html-entity")) {
       const plain = maskedRaw.replace(HTML_COMMENT_RX, " ").replace(/\]\([^)]*\)/g, "]").replace(BARE_URL_RX, " ");
@@ -2049,6 +2105,177 @@ function checkNostCluster(filePath, proseEntries, profile, paraMap, ignoredPhras
   return out;
 }
 
+function checkBoldList(filePath, bodyEntries, profile, ignoredPhrases = [], ignoreMap = new Map()) {
+  if (!["landing", "social", "strict"].includes(profile)) return [];
+  const out = [];
+  let run = [];
+
+  const flushRun = () => {
+    if (run.length >= 3) {
+      const [firstLn, firstRaw] = run[0];
+      out.push({
+        path: filePath,
+        line: firstLn,
+        level: "WARN",
+        rule_id: "slop-bold-list",
+        message: `однотипный список из ${run.length} пунктов с жирными ярлыками`,
+        match: firstRaw.trim().slice(0, 55),
+        why: "Серия пунктов вида «- **Ярлык:** пояснение» часто выдает сгенерированный листикл.",
+        replace_with: "Оставьте список только для реальных шагов или вариантов, а связное описание верните в прозу.",
+      });
+    }
+    run = [];
+  };
+
+  for (const [lineNo, raw] of bodyEntries) {
+    const stripped = raw.trim();
+    if (LIST_ITEM_RX.test(raw)) {
+      const clean = maskIgnoredPhrases(stripNonProseSpans(raw), ignoredPhrases);
+      if (!isLineSuppressed(ignoreMap, lineNo, "slop-bold-list") && BOLD_LIST_ITEM_RX.test(clean)) {
+        run.push([lineNo, raw]);
+      } else {
+        flushRun();
+      }
+    } else if ((raw.startsWith(" ") || raw.startsWith("\t")) && run.length && !stripped.startsWith("#") && !stripped.startsWith("---") && !stripped.startsWith(">")) {
+      continue;
+    } else {
+      flushRun();
+    }
+  }
+  flushRun();
+  return out;
+}
+
+function collectProseParagraphs(bodyEntries, { stopAtCommentSep = false, skipQuotesAndLists = false } = {}) {
+  const paragraphs = [];
+  let curLines = [];
+  let curText = [];
+  let prevLn = -10;
+
+  const flush = () => {
+    if (curText.length) {
+      paragraphs.push([curLines, curText]);
+      curLines = [];
+      curText = [];
+    }
+  };
+
+  for (const [lineNo, raw] of bodyEntries) {
+    if (stopAtCommentSep && COMMENT_SEP_RX.test(raw)) break;
+    const s = raw.trim();
+    const isBreak =
+      !s ||
+      s.startsWith("#") ||
+      s.startsWith("|") ||
+      s.startsWith(":::") ||
+      s.startsWith("{%") ||
+      s.startsWith("---") ||
+      (skipQuotesAndLists && (s.startsWith(">") || LIST_ITEM_RX.test(raw)));
+    if (isBreak) {
+      flush();
+      prevLn = lineNo;
+      continue;
+    }
+    if (curLines.length && lineNo !== prevLn + 1) flush();
+    curLines.push(lineNo);
+    curText.push(s);
+    prevLn = lineNo;
+  }
+  flush();
+  return paragraphs;
+}
+
+function checkFinalQuestionChain(filePath, bodyEntries, profile, ignoredPhrases = [], ignoreMap = new Map()) {
+  if (profile === "docs") return [];
+  const paragraphs = collectProseParagraphs(bodyEntries, { stopAtCommentSep: true, skipQuotesAndLists: true });
+  if (!paragraphs.length) return [];
+  const [lineNos, rawLines] = paragraphs[paragraphs.length - 1];
+  if (lineNos.some((ln) => isLineSuppressed(ignoreMap, ln, "slop-final-question-chain"))) return [];
+  const body = rawLines
+    .map((line) => maskIgnoredPhrases(stripNonProseSpans(line), ignoredPhrases).replace(QUOTED_SPAN_RX, " "))
+    .join(" ")
+    .trim();
+  if (/^(?:faq|интервью|опрос|вопросы\s+и\s+ответы)\b/i.test(body)) return [];
+  const qCount = (body.match(/\?/g) || []).length;
+  if (qCount < 2) return [];
+  return [
+    {
+      path: filePath,
+      line: lineNos[0],
+      level: "WARN",
+      rule_id: "slop-final-question-chain",
+      message: `финальный абзац содержит ${qCount} вопросов подряд`,
+      match: body.slice(0, 55),
+      why: "Цепочка дежурных вопросов в конце («А вы? Что думаете?») выглядит как искусственный призыв к активности.",
+      replace_with: "Оставьте один конкретный вопрос к опыту читателя или закончите утверждением.",
+    },
+  ];
+}
+
+function hasFragmentPredicate(words) {
+  return words.some((w) => FRAG_PREDICATIVES.has(w) || FRAG_SPECIAL_VERBS.has(w) || FRAG_VERB_ENDING_RX.test(w));
+}
+
+function splitParagraphForFragments(paraText) {
+  const guard = "\x00";
+  const work = paraText
+    .replace(FRAG_ABBREV_RX, (m) => m.slice(0, -1) + guard)
+    .replace(FRAG_INITIAL_RX, `$1${guard}`);
+  return work
+    .split(FRAG_SENT_SPLIT_RX)
+    .map((part) => part.replaceAll(guard, ".").trim())
+    .filter(Boolean);
+}
+
+function checkNominalFragments(filePath, bodyEntries, profile, ignoredPhrases = [], ignoreMap = new Map()) {
+  if (profile === "docs") return [];
+  const out = [];
+  const paragraphs = collectProseParagraphs(bodyEntries, { skipQuotesAndLists: true });
+
+  for (const [lineNos, rawLines] of paragraphs) {
+    if (lineNos.some((ln) => isLineSuppressed(ignoreMap, ln, "slop-nominal-fragments"))) continue;
+    const paraText = rawLines
+      .map((line) => maskIgnoredPhrases(stripNonProseSpans(line), ignoredPhrases).replace(QUOTED_SPAN_RX, " ").replace(/[*_`]+/g, "").trim())
+      .filter(Boolean)
+      .join(" ")
+      .trim();
+    if (!paraText) continue;
+
+    let run = [];
+    const flushFragRun = () => {
+      if (run.length >= 3 || (run.length === 2 && run.some(([, ws]) => ws.some((w) => FRAG_ABSTRACT_TERMS.has(w))))) {
+        const preview = run.map(([s]) => s).join(" ").slice(0, 65);
+        out.push({
+          path: filePath,
+          line: lineNos[0],
+          level: "WARN",
+          rule_id: "slop-nominal-fragments",
+          message: `цепочка именных фраз без глагола: «${preview}»`,
+          match: preview,
+          why: "Короткие обломки через точку без сказуемого рвут смысловую связь ради искусственного темпа.",
+          replace_with: "Верните сказуемое или свяжите части в одно предложение (причину, определение, контраст).",
+        });
+      }
+      run = [];
+    };
+
+    for (const sent of splitParagraphForFragments(paraText)) {
+      const words = (sent.match(FRAG_WORD_RX) || []).map((w) => w.toLowerCase());
+      const cyrCount = (sent.match(/[А-Яа-яЁё]/g) || []).length;
+      const isCand =
+        cyrCount >= 2 &&
+        words.length >= 1 &&
+        words.length <= 6 &&
+        !["?", "!", ":", ";"].some((mark) => sent.includes(mark)) &&
+        !hasFragmentPredicate(words);
+      if (isCand) run.push([sent, words]);
+      else flushFragRun();
+    }
+    flushFragRun();
+  }
+  return out;
+}
+
 export function checkText(text, opts) {
   const profile = opts.profile || "article";
   if (!(profile in PROFILES)) {
@@ -2111,6 +2338,12 @@ export function checkText(text, opts) {
   const paraMap = buildParaMap(lines, isCodeOrData, bodyStart);
 
   if (!skipSlop) {
+    if (!isCodeOrData) {
+      const bodyEntries = proseEntries.filter(([ln]) => ln > bodyStart);
+      findings.push(...checkBoldList(filePath, bodyEntries, profile, ignoredPhrases, ignoreMap));
+      findings.push(...checkFinalQuestionChain(filePath, bodyEntries, profile, ignoredPhrases, ignoreMap));
+      findings.push(...checkNominalFragments(filePath, bodyEntries, profile, ignoredPhrases, ignoreMap));
+    }
     findings.push(...checkCapsBand(filePath, proseEntries, isCodeOrData, ignoredPhrases, ignoreMap));
     findings.push(...checkNostCluster(filePath, proseEntries, profile, paraMap, ignoredPhrases, ignoreMap));
     const activeRules = (opts.rules || []).filter((r) => r.profiles.includes(profile) && !ignoredIds.has(r.id));

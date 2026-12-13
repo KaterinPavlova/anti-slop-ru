@@ -134,9 +134,60 @@ PROFILES: dict[str, dict[str, object]] = {
     },
 }
 
-HIDDEN_ARTIFACT_RX = re.compile(r"[\ue200-\ue202]")
+HIDDEN_ARTIFACT_RX = re.compile(
+    r"[\u00ad\u200b\u200c\u200e\u200f\u202a-\u202e\u2060-\u206f\ufeff\ue200-\ue204]"
+    r"|(?<=[A-Za-zА-Яа-яЁё0-9 \t])\u200d|\u200d(?=[A-Za-zА-Яа-яЁё0-9 \t])"
+)
 NARROW_WORD_SPACE_RX = re.compile(r"(?<=[А-Яа-яЁёA-Za-z])\u202f(?=[А-Яа-яЁёA-Za-z])")
-LEAKED_URL_RX = re.compile(r"sandbox:/mnt/data/|utm_source=(?:openai|chatgpt\.com)", re.I)
+LEAKED_URL_RX = re.compile(
+    r"sandbox:/|vertexaisearch\.cloud\.google\.com/grounding-api-redirect|utm_source=(?:openai|chatgpt(?:\.com)?)(?![A-Za-z0-9_-])",
+    re.I,
+)
+MIXED_TOKEN_RX = re.compile(r"[A-Za-zА-Яа-яЁё]+")
+LATIN_LETTER_RX = re.compile(r"[A-Za-z]")
+JS_ESCAPE_RX = re.compile(r"\\(?:[nrtbfv'\"\\]|u[0-9a-fA-F]{4}|x[0-9a-fA-F]{2})")
+BOLD_LIST_ITEM_RX = re.compile(r"^\s*(?:[-*+]|\d+\.)\s+\*\*[^*\n]{1,80}(?:\*\*\s*[:.—]|\s*[:.]\*\*)\s+\S")
+QUOTED_SPAN_RX = re.compile(r'"[^"\n]*"|«[^»\n]*»')
+COMMENT_SEP_RX = re.compile(r"^[ \t]*---[ \t]*comment\b", re.I)
+FRAG_ABBREV_RX = re.compile(
+    r"(?<![A-Za-zА-Яа-яЁё0-9_])(?:т\.\s*д|т\.\s*п|т\.\s*е|т\.\s*к|и\.\s*о|см|напр|стр|рис|табл|гг|вв|г|в|руб|коп|млн|млрд|тыс|проф|акад|англ|др|пр)\.",
+    re.I,
+)
+FRAG_INITIAL_RX = re.compile(r"(?<![A-Za-zА-Яа-яЁё0-9_])([А-ЯЁA-Z])\.")
+FRAG_SENT_SPLIT_RX = re.compile(r"(?<=[.!?…])(?:[«\"'\])]*)\s+")
+FRAG_WORD_RX = re.compile(r"[A-Za-zА-Яа-яЁё0-9]+")
+FRAG_VERB_ENDING_RX = re.compile(
+    r"(?:ться|тся|[аяеиоуы]ть|[дсзй]ти|чь|чься|"
+    r"ешь|[её]шь|ишь|ете|[её]те|ите|емся|[её]мся|имся|ем|[её]м|им|"
+    r"утся|ются|атся|ятся|ут|ют|ется|[её]тся|ится|ет|[её]т|ит|"
+    r"(?:ал|ял|ел|ил|ол|ул|ыл)(?:ся|ась|ось|ись|а|о|и)?|"
+    r"(?:ш|м|в|н|с|з|р|г|б|п|д|т)(?:ла|ло|ли|лась|лось|лись)|"
+    r"[аяеиоуы]ю|ую|усь|юсь|"
+    r"(?:ен|ена|ено|ены|[её]н|[её]на|[её]но|[её]ны))$",
+    re.I,
+)
+FRAG_SPECIAL_VERBS = {
+    "могу", "смогу", "хочу", "пишу", "вижу", "сижу", "иду", "жду", "беру", "скажу", "напишу", "покажу",
+    "шел", "шёл", "шла", "шло", "шли", "вышел", "вышла", "вышло", "вышли",
+    "пришел", "пришёл", "пришла", "пришло", "пришли", "ушел", "ушёл", "ушла", "ушло", "ушли",
+    "пошел", "пошёл", "пошла", "пошло", "пошли", "прошел", "прошёл", "прошла", "прошло", "прошли",
+    "нашел", "нашёл", "нашла", "нашло", "нашли", "дошел", "дошёл", "дошла", "дошло", "дошли",
+    "мог", "смог", "могла", "смогла", "могло", "смогло", "могли", "смогли",
+    "помог", "помогла", "помогло", "помогли", "стал", "стала", "стало", "стали",
+    "дал", "дала", "дало", "дали", "взял", "взяла", "взяло", "взяли",
+}
+FRAG_PREDICATIVES = {
+    "безразлично", "больно", "будет", "буду", "будут", "был", "была", "были", "было",
+    "важно", "возможно", "готово", "готов", "готова", "готовы", "достаточно", "жаль",
+    "интересно", "можно", "мочь", "надо", "нельзя", "непонятно", "нужно", "нужен", "нужна", "нужны",
+    "обидно", "понятно", "помочь", "пора", "приятно", "стыдно", "страшно", "трудно",
+    "хватит", "ясно", "есть", "нет", "это", "проще", "лучше", "хуже", "быстрее", "верно", "точно",
+}
+FRAG_ABSTRACT_TERMS = {
+    "будущее", "важность", "выбор", "возможность", "вопрос", "итог", "ключ", "магия",
+    "подход", "проблема", "причина", "решение", "результат", "сила", "смысл", "трата",
+    "уровень", "факт", "цена", "ценность", "шанс", "ошибка",
+}
 HTML_ENTITY_RX = re.compile(r"&(?:mdash|ndash|laquo|raquo|nbsp|ldquo|rdquo);")
 CAPS_RUN_RX = re.compile(
     r"(?:^|(?<=[\s(*_«„\"'—–-]))([А-ЯЁ]{2,}(?:[\s,:-]+[А-ЯЁ]{2,}){2,})(?=$|[\s.,!?:;*_ )»\"'\n—–-])"
@@ -2067,16 +2118,18 @@ def check_artifacts(
         no_code = INLINE_CODE_RX.sub(" ", no_code)
         masked_raw = mask_ignored_phrases(no_code, ignored_phrases or [])
 
-        if not is_line_suppressed(imap, line_no, "artifact-hidden-char") and HIDDEN_ARTIFACT_RX.search(masked_raw):
+        m_hid = HIDDEN_ARTIFACT_RX.search(masked_raw)
+        if not is_line_suppressed(imap, line_no, "artifact-hidden-char") and m_hid:
+            ch = m_hid.group(0)
             findings.append(
                 Finding(
                     path=path,
                     line=line_no,
                     level="ERROR",
                     rule_id="artifact-hidden-char",
-                    message="скрытый служебный символ цитирования чат-бота",
-                    match="U+E200..U+E202",
-                    why="Невидимый Unicode-маркер остается после копирования ответа из чат-бота.",
+                    message=f"скрытый служебный или управляющий символ (U+{ord(ch):04X})",
+                    match=f"U+{ord(ch):04X}",
+                    why="Невидимый Unicode-маркер (zero-width, bidi, мягкий перенос или метка чат-бота) остается после копипаста.",
                     replace_with="Удалите скрытые символы из строки (перенаберите пробел/текст).",
                 )
             )
@@ -2103,10 +2156,30 @@ def check_artifacts(
                     rule_id="artifact-leaked-url",
                     message=f"служебная ссылка или UTM-метка чат-бота: «{m_url.group(0)}»",
                     match=m_url.group(0),
-                    why="В тексте осталась песочница sandbox:/mnt/data или метка перехода из чат-интерфейса.",
+                    why="В тексте осталась ссылка песочницы sandbox:/, редирект поиска или метка перехода из чат-интерфейса.",
                     replace_with="Замените на реальную опубликованную ссылку и уберите служебный utm_source.",
                 )
             )
+        if not is_line_suppressed(imap, line_no, "artifact-mixed-script"):
+            mixed_src = mask_ignored_phrases(strip_non_prose_spans(raw), ignored_phrases or [])
+            if is_code_or_data:
+                mixed_src = JS_ESCAPE_RX.sub(" ", mixed_src)
+            for m_tok in MIXED_TOKEN_RX.finditer(mixed_src):
+                tok = m_tok.group(0)
+                if LATIN_LETTER_RX.search(tok) and CYRILLIC_RX.search(tok):
+                    findings.append(
+                        Finding(
+                            path=path,
+                            line=line_no,
+                            level="ERROR",
+                            rule_id="artifact-mixed-script",
+                            message=f"в одном слове смешаны латиница и кириллица: «{tok}»",
+                            match=tok,
+                            why="Подмененная буква из другого алфавита ломает чтение и поиск (артефакт OCR или генерации).",
+                            replace_with="Замените подмененную букву символом нужного алфавита.",
+                        )
+                    )
+                    break
         if check_entities and not is_line_suppressed(imap, line_no, "artifact-html-entity"):
             plain = HTML_COMMENT_RX.sub(" ", masked_raw)
             plain = re.sub(r"\]\([^)]*\)", "]", plain)
@@ -2209,6 +2282,220 @@ def check_nost_cluster(
                     replace_with="Назовите глаголом, кто что делает и что именно меняется.",
                 )
             )
+    return findings
+
+
+def check_bold_list(
+    path: str,
+    body_entries: list[tuple[int, str]],
+    *,
+    profile: str,
+    ignored_phrases: list[str] | None = None,
+    ignore_map: dict[int, set[str] | None] | None = None,
+) -> list[Finding]:
+    """Ловит однотипные списки вида «- **Ярлык:** пояснение» в лендингах, соцсетях и строгом режиме."""
+    if profile not in {"landing", "social", "strict"}:
+        return []
+    imap = ignore_map or {}
+    findings: list[Finding] = []
+    run: list[tuple[int, str]] = []
+
+    def flush_run() -> None:
+        nonlocal run
+        if len(run) >= 3:
+            first_ln, first_raw = run[0]
+            findings.append(
+                Finding(
+                    path=path,
+                    line=first_ln,
+                    level="WARN",
+                    rule_id="slop-bold-list",
+                    message=f"однотипный список из {len(run)} пунктов с жирными ярлыками",
+                    match=first_raw.strip()[:55],
+                    why="Серия пунктов вида «- **Ярлык:** пояснение» часто выдает сгенерированный листикл.",
+                    replace_with="Оставьте список только для реальных шагов или вариантов, а связное описание верните в прозу.",
+                )
+            )
+        run = []
+
+    for line_no, raw in body_entries:
+        stripped = raw.strip()
+        if LIST_ITEM_RX.match(raw):
+            clean = mask_ignored_phrases(strip_non_prose_spans(raw), ignored_phrases or [])
+            if not is_line_suppressed(imap, line_no, "slop-bold-list") and BOLD_LIST_ITEM_RX.match(clean):
+                run.append((line_no, raw))
+            else:
+                flush_run()
+        elif raw.startswith((" ", "\t")) and run and not stripped.startswith(("#", "---", ">")):
+            continue
+        else:
+            flush_run()
+    flush_run()
+    return findings
+
+
+def _collect_prose_paragraphs(
+    body_entries: list[tuple[int, str]],
+    *,
+    stop_at_comment_sep: bool = False,
+    skip_quotes_and_lists: bool = False,
+) -> list[tuple[list[int], list[str]]]:
+    paragraphs: list[tuple[list[int], list[str]]] = []
+    cur_lines: list[int] = []
+    cur_text: list[str] = []
+    prev_ln = -10
+
+    def flush() -> None:
+        nonlocal cur_lines, cur_text
+        if cur_text:
+            paragraphs.append((cur_lines, cur_text))
+            cur_lines = []
+            cur_text = []
+
+    for line_no, raw in body_entries:
+        if stop_at_comment_sep and COMMENT_SEP_RX.match(raw):
+            break
+        s = raw.strip()
+        is_break = (
+            not s
+            or s.startswith(("#", "|", ":::", "{%", "---"))
+            or (skip_quotes_and_lists and (s.startswith(">") or bool(LIST_ITEM_RX.match(raw))))
+        )
+        if is_break:
+            flush()
+            prev_ln = line_no
+            continue
+        if cur_lines and line_no != prev_ln + 1:
+            flush()
+        cur_lines.append(line_no)
+        cur_text.append(s)
+        prev_ln = line_no
+    flush()
+    return paragraphs
+
+
+def check_final_question_chain(
+    path: str,
+    body_entries: list[tuple[int, str]],
+    *,
+    profile: str,
+    ignored_phrases: list[str] | None = None,
+    ignore_map: dict[int, set[str] | None] | None = None,
+) -> list[Finding]:
+    """Ловит цепочку из 2+ вопросов подряд в финальном абзаце текста."""
+    if profile == "docs":
+        return []
+    paragraphs = _collect_prose_paragraphs(
+        body_entries,
+        stop_at_comment_sep=True,
+        skip_quotes_and_lists=True,
+    )
+    if not paragraphs:
+        return []
+    line_nos, raw_lines = paragraphs[-1]
+    imap = ignore_map or {}
+    if any(is_line_suppressed(imap, ln, "slop-final-question-chain") for ln in line_nos):
+        return []
+    cleaned_lines = [
+        QUOTED_SPAN_RX.sub(" ", mask_ignored_phrases(strip_non_prose_spans(line), ignored_phrases or []))
+        for line in raw_lines
+    ]
+    body = " ".join(cleaned_lines).strip()
+    if re.match(r"^(?:faq|интервью|опрос|вопросы\s+и\s+ответы)\b", body, re.I):
+        return []
+    q_count = body.count("?")
+    if q_count < 2:
+        return []
+    return [
+        Finding(
+            path=path,
+            line=line_nos[0],
+            level="WARN",
+            rule_id="slop-final-question-chain",
+            message=f"финальный абзац содержит {q_count} вопросов подряд",
+            match=body[:55],
+            why="Цепочка дежурных вопросов в конце («А вы? Что думаете?») выглядит как искусственный призыв к активности.",
+            replace_with="Оставьте один конкретный вопрос к опыту читателя или закончите утверждением.",
+        )
+    ]
+
+
+def _has_fragment_predicate(words: list[str]) -> bool:
+    return any(
+        w in FRAG_PREDICATIVES or w in FRAG_SPECIAL_VERBS or FRAG_VERB_ENDING_RX.search(w)
+        for w in words
+    )
+
+
+def _split_paragraph_for_fragments(para_text: str) -> list[str]:
+    guard = "\x00"
+    work = FRAG_ABBREV_RX.sub(lambda m: m.group(0)[:-1] + guard, para_text)
+    work = FRAG_INITIAL_RX.sub(r"\1" + guard, work)
+    return [part.replace(guard, ".").strip() for part in FRAG_SENT_SPLIT_RX.split(work) if part.strip()]
+
+
+def check_nominal_fragments(
+    path: str,
+    body_entries: list[tuple[int, str]],
+    *,
+    profile: str,
+    ignored_phrases: list[str] | None = None,
+    ignore_map: dict[int, set[str] | None] | None = None,
+) -> list[Finding]:
+    """Ловит цепочки коротких безглагольных обломков через точку («Аккуратный промпт. Трата времени.»)."""
+    if profile == "docs":
+        return []
+    imap = ignore_map or {}
+    findings: list[Finding] = []
+    paragraphs = _collect_prose_paragraphs(body_entries, skip_quotes_and_lists=True)
+
+    for line_nos, raw_lines in paragraphs:
+        if any(is_line_suppressed(imap, ln, "slop-nominal-fragments") for ln in line_nos):
+            continue
+        cleaned_lines = [
+            re.sub(r"[*_`]+", "", QUOTED_SPAN_RX.sub(" ", mask_ignored_phrases(strip_non_prose_spans(line), ignored_phrases or []))).strip()
+            for line in raw_lines
+        ]
+        para_text = " ".join(x for x in cleaned_lines if x).strip()
+        if not para_text:
+            continue
+        run: list[tuple[str, list[str]]] = []
+
+        def flush_frag_run() -> None:
+            nonlocal run
+            if len(run) >= 3 or (
+                len(run) == 2 and any(w in FRAG_ABSTRACT_TERMS for _, ws in run for w in ws)
+            ):
+                preview = " ".join(s for s, _ in run)[:65]
+                findings.append(
+                    Finding(
+                        path=path,
+                        line=line_nos[0],
+                        level="WARN",
+                        rule_id="slop-nominal-fragments",
+                        message=f"цепочка именных фраз без глагола: «{preview}»",
+                        match=preview,
+                        why="Короткие обломки через точку без сказуемого рвут смысловую связь ради искусственного темпа.",
+                        replace_with="Верните сказуемое или свяжите части в одно предложение (причину, определение, контраст).",
+                    )
+                )
+            run = []
+
+        for sent in _split_paragraph_for_fragments(para_text):
+            words = [w.casefold() for w in FRAG_WORD_RX.findall(sent)]
+            cyr_count = len(CYRILLIC_RX.findall(sent))
+            is_cand = (
+                cyr_count >= 2
+                and 1 <= len(words) <= 6
+                and not any(mark in sent for mark in ("?", "!", ":", ";"))
+                and not _has_fragment_predicate(words)
+            )
+            if is_cand:
+                run.append((sent, words))
+            else:
+                flush_frag_run()
+        flush_frag_run()
+
     return findings
 
 
@@ -2317,6 +2604,35 @@ def check_text(
     para_map = build_para_map(lines, is_code_or_data=is_code_or_data, body_start=body_start)
 
     if not skip_slop:
+        if not is_code_or_data:
+            body_entries = [(ln, raw) for ln, raw in prose_entries if ln > body_start]
+            findings.extend(
+                check_bold_list(
+                    path,
+                    body_entries,
+                    profile=profile,
+                    ignored_phrases=ignored_phrases,
+                    ignore_map=ignore_map,
+                )
+            )
+            findings.extend(
+                check_final_question_chain(
+                    path,
+                    body_entries,
+                    profile=profile,
+                    ignored_phrases=ignored_phrases,
+                    ignore_map=ignore_map,
+                )
+            )
+            findings.extend(
+                check_nominal_fragments(
+                    path,
+                    body_entries,
+                    profile=profile,
+                    ignored_phrases=ignored_phrases,
+                    ignore_map=ignore_map,
+                )
+            )
         findings.extend(
             check_caps_band(
                 path,

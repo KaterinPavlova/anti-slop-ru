@@ -98,6 +98,59 @@ class CheckShapeTests(unittest.TestCase):
             self.assertEqual(ok_proc.returncode, 0, ok_proc.stdout)
             ok_json = json.loads(ok_proc.stdout)
             self.assertFalse(ok_json["verdict"]["flattened"])
+            self.assertTrue(ok_json["verdict"]["fidelity_ok"])
+
+    def test_compare_fidelity_catches_modality_causality_address_and_paired_splits(self) -> None:
+        source_text = (
+            "Если на входе данные неполные, то система только сохраняет черновик и может предупредить тебя.\n"
+            "Сначала ты проверяешь файл, потом отправляешь отчет. «Вы можете уточнить детали у коллеги».\n"
+        )
+        drifted_text = (
+            "Если на входе данные неполные. То система сохраняет черновик и всегда предупреждает вас, поэтому ошибки не возникают.\n"
+            "Сначала вы проверяете файл. Потом отправляете отчет из-за регламента.\n"
+        )
+        preserved_text = (
+            "Если на входе данные неполные, то сервис только сохраняет черновик и может предупредить тебя.\n"
+            "Сначала ты проверяешь файл, потом отправляешь отчет. «Вы можете уточнить детали у коллеги».\n"
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            p_src = d / "src.md"
+            p_bad = d / "bad.md"
+            p_ok = d / "ok.md"
+            p_src.write_text(source_text, encoding="utf-8")
+            p_bad.write_text(drifted_text, encoding="utf-8")
+            p_ok.write_text(preserved_text, encoding="utf-8")
+
+            bad_proc = subprocess.run(
+                [sys.executable, str(ROOT / "scripts" / "check_shape.py"), "--compare", str(p_src), str(p_bad), "--format", "json", "--strict"],
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+            self.assertEqual(bad_proc.returncode, 1)
+            verdict = json.loads(bad_proc.stdout)["verdict"]
+            self.assertFalse(verdict["fidelity_ok"])
+            fid = verdict["fidelity"]
+            self.assertIn("только", fid["modality_missing"])
+            self.assertIn("всегда", fid["modality_added"])
+            self.assertTrue(fid["causality_added"])
+            self.assertEqual(fid["address_before"], "informal")
+            self.assertEqual(fid["address_after"], "formal")
+            self.assertIn("если … то", fid["broken_pairs"])
+            self.assertIn("сначала … потом", fid["broken_pairs"])
+
+            ok_proc = subprocess.run(
+                [sys.executable, str(ROOT / "scripts" / "check_shape.py"), "--compare", str(p_src), str(p_ok), "--format", "json", "--strict"],
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+            self.assertEqual(ok_proc.returncode, 0, ok_proc.stdout)
+            ok_verdict = json.loads(ok_proc.stdout)["verdict"]
+            self.assertTrue(ok_verdict["fidelity_ok"])
+            self.assertEqual(ok_verdict["fidelity_issues"], [])
 
 
 if __name__ == "__main__":

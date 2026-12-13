@@ -584,6 +584,47 @@ test("Round 2 nitpicker regressions: parity on TSX, Markdown, BOM, YAML, CLI, an
       "Разговор начали точкой перелома и перешли к цифрам.",
     ].join("\n") + "\n";
     assert.deepEqual(checkText(literalClean, { path: "clean.md", rules, profile: "article" }), []);
+
+    // 8. Parity for mixed-script, hidden chars, leaked redirects, punctuation calques, bold lists, final question chain, nominal fragments
+    const badArt =
+      "Невидимый\u200b пробел и мягкий\u00ad перенос.\n" +
+      "В слове рaбота подменена буква.\n" +
+      "Ссылки [док](sandbox:/tmp/out.csv), [поиск](https://vertexaisearch.cloud.google.com/grounding-api-redirect/x) и citeturn0search1 attached_file.\n";
+    const artIds = new Set(checkText(badArt, { path: "art.md", rules, profile: "article" }).map((f) => f.rule_id));
+    for (const id of ["artifact-hidden-char", "artifact-mixed-script", "artifact-leaked-url", "artifact-model-tokens"]) {
+      assert.ok(artIds.has(id), `expected ${id}`);
+    }
+    assert.deepEqual(checkText("Инженер 👩‍💻 проверил файл и CRM-система работает.\n", { path: "ok.md", rules, profile: "article" }), []);
+    assert.deepEqual(checkText('export const s = "Привет\\nмир";\n', { path: "ok.ts", rules, profile: "article" }), []);
+
+    const badProse =
+      "## Введение\n\n" +
+      "Однако, команда не успела. В 2026 году, мы сменили формат. Благодаря этому, все ускорилось.\n\n" +
+      "Это не просто заметки, а единый центр работы. Зачем? Потому что так проще.\n";
+    const proseIds = new Set(checkText(badProse, { path: "prose.md", rules, profile: "article" }).map((f) => f.rule_id));
+    for (const id of ["slop-generic-heading", "calque-punctuation", "slop-not-just-formula", "slop-pseudo-socratic"]) {
+      assert.ok(proseIds.has(id), `expected ${id}`);
+    }
+
+    const boldList = "- **Скорость:** работает быстро.\n- **Простота:** настройка не нужна.\n- **Контроль:** все видно сразу.\n";
+    assert.deepEqual(checkText(boldList, { path: "doc.md", rules, profile: "article" }), []);
+    assert.ok(checkText(boldList, { path: "land.md", rules, profile: "landing" }).some((f) => f.rule_id === "slop-bold-list"));
+
+    const fragAndQ =
+      "Аккуратный промпт. Трата твоего времени.\n\n" +
+      "Тишина. Фокус. Результат.\n\n" +
+      "А вы уже пробовали? Что думаете?\n\n" +
+      "--- comment after 1 min\n\n" +
+      "https://example.com/?a=1&b=2\n";
+    const fqIds = checkText(fragAndQ, { path: "social.md", rules, profile: "social" }).map((f) => f.rule_id);
+    assert.equal(fqIds.filter((id) => id === "slop-nominal-fragments").length, 2);
+    assert.ok(fqIds.includes("slop-final-question-chain"));
+
+    const safeFragAndQ =
+      "Обидно. Завтра попробую снова.\n\n" +
+      "Простой факт. В этом месяце вышло три релиза на 600 тыс. строк кода.\n\n" +
+      "Какой шаг у вас тормозит сильнее всего? Подробности на https://example.com/?a=1&b=2\n";
+    assert.deepEqual(checkText(safeFragAndQ, { path: "ok.md", rules, profile: "article" }), []);
   } finally {
     fs.rmSync(symTmp, { recursive: true, force: true });
   }

@@ -910,6 +910,79 @@ class LinterBehaviorTests(unittest.TestCase):
         )
         self.assertEqual(check_slop.check_text(literal_ok, path="clean.md", rules=self.rules, profile="article"), [])
 
+    def test_pishi_normalno_rules_artifacts_and_structure(self) -> None:
+        # 1. Hidden unicode chars, mixed script, generator leaks (while compound emoji & escapes stay clean)
+        bad_art = (
+            "Невидимый\u200b пробел, мягкий\u00ad перенос, bidi\u202e метка и встроенный\ufeff BOM.\n"
+            "В слове рaбота подменена буква.\n"
+            "Утекли [док](sandbox:/tmp/out.csv), [редирект](https://vertexaisearch.cloud.google.com/grounding-api-redirect/abc) и citeturn0search1 attached_file.\n"
+        )
+        art_res = check_slop.check_text(bad_art, path="art.md", rules=self.rules, profile="article")
+        art_ids = {f.rule_id for f in art_res}
+        self.assertEqual(art_ids, {"artifact-hidden-char", "artifact-mixed-script", "artifact-leaked-url", "artifact-model-tokens"})
+        self.assertEqual(sum(1 for f in art_res if f.rule_id == "artifact-hidden-char"), 1)
+
+        safe_art = "Инженер 👩‍💻 проверил файл и CRM-система работает без сбоев.\n"
+        self.assertEqual(check_slop.check_text(safe_art, path="ok.md", rules=self.rules, profile="article"), [])
+        self.assertEqual(
+            check_slop.check_text('export const s = "Привет\\nмир";\n', path="ok.ts", rules=self.rules, profile="article"),
+            [],
+        )
+
+        # 2. Punctuation calques, not-just, pseudo-socratic, generic headings
+        bad_prose = (
+            "## Введение\n\n"
+            "Однако, команда не успела. В 2026 году, мы сменили формат. Благодаря этому, все ускорилось.\n\n"
+            "Это не просто заметки, а единый центр работы. Зачем? Потому что так проще.\n"
+        )
+        prose_ids = {f.rule_id for f in check_slop.check_text(bad_prose, path="post.md", rules=self.rules, profile="article")}
+        for expected in ("slop-generic-heading", "calque-punctuation", "slop-not-just-formula", "slop-pseudo-socratic"):
+            self.assertIn(expected, prose_ids)
+
+        safe_prose = (
+            "## Итоги аудита за ноябрь\n\n"
+            "Однако команда успела вовремя. Однако, по словам автора, сервер выдержал нагрузку.\n"
+            "В 2025 году, когда проект запускали, использовали другой подход.\n"
+            "Зачем вы переносили таблицу вручную, если есть готовый импорт?\n"
+        )
+        self.assertEqual(check_slop.check_text(safe_prose, path="safe.md", rules=self.rules, profile="article"), [])
+
+        # 3. Bold label list (landing/social/strict only), final question chain, nominal fragments
+        bold_list_md = (
+            "- **Скорость:** работает быстро.\n"
+            "- **Простота:** настройка не нужна.\n"
+            "- **Контроль:** все видно сразу.\n"
+        )
+        self.assertEqual(check_slop.check_text(bold_list_md, path="doc.md", rules=self.rules, profile="article"), [])
+        self.assertTrue(
+            any(f.rule_id == "slop-bold-list" for f in check_slop.check_text(bold_list_md, path="land.md", rules=self.rules, profile="landing"))
+        )
+        self.assertTrue(
+            any(
+                f.rule_id == "slop-bold-list"
+                for f in check_slop.check_text(bold_list_md, path="tg.md", rules=self.rules, profile="social", check_plain_md=False)
+            )
+        )
+
+        frag_and_q = (
+            "Аккуратный промпт. Трата твоего времени.\n\n"
+            "Тишина. Фокус. Результат.\n\n"
+            "А вы уже пробовали? Что думаете?\n\n"
+            "--- comment after 1 min\n\n"
+            "https://example.com/?a=1&b=2\n"
+        )
+        fq_res = check_slop.check_text(frag_and_q, path="social.md", rules=self.rules, profile="social")
+        fq_ids = [f.rule_id for f in fq_res]
+        self.assertEqual(fq_ids.count("slop-nominal-fragments"), 2)
+        self.assertIn("slop-final-question-chain", fq_ids)
+
+        safe_frag_and_q = (
+            "Обидно. Завтра попробую снова.\n\n"
+            "Простой факт. В этом месяце вышло три релиза на 600 тыс. строк кода.\n\n"
+            "Какой шаг у вас тормозит сильнее всего? Подробности на https://example.com/?a=1&b=2\n"
+        )
+        self.assertEqual(check_slop.check_text(safe_frag_and_q, path="ok.md", rules=self.rules, profile="article"), [])
+
 
 if __name__ == "__main__":
     unittest.main()
