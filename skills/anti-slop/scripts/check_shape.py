@@ -69,7 +69,7 @@ class ShapeMetrics:
 
 def extract_prose_text(raw: str, *, path: str = "<stdin>") -> str:
     """Оставляет только прозу без frontmatter, блоков кода, таблиц, заголовков и ссылок."""
-    lines = raw.splitlines()
+    lines = raw.lstrip("\ufeff").splitlines()
     _, body_start, _ = check_slop.parse_frontmatter(lines)
     is_mdx = Path(path).suffix.lower() == ".mdx"
     kept: list[str] = []

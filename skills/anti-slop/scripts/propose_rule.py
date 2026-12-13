@@ -95,7 +95,7 @@ def cat_prefix(category: str, scope: str) -> str:
 
 
 def tokenize_words(text: str) -> list[str]:
-    return re.findall(r"[A-Za-zА-Яа-яЁё0-9-]+", text)
+    return re.findall(r"[A-Za-zА-Яа-яЁё0-9]+(?:[/-][A-Za-zА-Яа-яЁё0-9]+)*", text)
 
 
 def extract_pairs_from_diff(diff_text: str) -> list[tuple[str, str]]:
@@ -181,7 +181,13 @@ def build_regex(phrase: str, *, stem: bool) -> str:
     toks = tokenize_words(phrase)
     if not toks:
         return _escape_for_shared_regex(phrase)
-    parts = [token_to_regex(t, stem=stem) for t in toks]
+    parts: list[str] = []
+    for t in toks:
+        if "/" in t or "-" in t:
+            sub = re.split(r"([/-])", t)
+            parts.append("".join(s if s in ("/", "-") else token_to_regex(s, stem=stem) for s in sub if s))
+        else:
+            parts.append(token_to_regex(t, stem=stem))
     prefix = r"\b" if re.match(r"^[A-Za-zА-Яа-яЁё0-9_]", toks[0]) else ""
     suffix = r"\b" if re.search(r"[A-Za-zА-Яа-яЁё0-9_]$", toks[-1]) else ""
     return prefix + r"\s+".join(parts) + suffix
@@ -200,8 +206,11 @@ def scan_corpus(pattern: str, corpus_path: Path, ignore_paths: list[str]) -> lis
     targets = check_slop.collect_targets([str(corpus_path)])
     corpus_is_dir = corpus_path.is_dir()
     for target in targets:
-        rel_parts = target.relative_to(corpus_path).parts if corpus_is_dir else (target.parent.name, target.name)
-        if any(p in rel_parts[:-1] for p in ("rules", "tests")) or target.name == ".antislop.json":
+        if corpus_is_dir:
+            rel_parts = target.relative_to(corpus_path).parts
+            if any(p in rel_parts[:-1] for p in ("rules", "tests")) or target.name == ".antislop.json":
+                continue
+        elif target.name == ".antislop.json":
             continue
         if check_slop.is_ignored_path(target, None, ignore_paths):
             continue
@@ -313,10 +322,15 @@ def main(argv: list[str] | None = None) -> int:
             sim_ratio = max(sim_ratio, r_ratio) if phrase else r_ratio
 
     # Проверяем, не ловится ли фраза уже существующими правилами
+    cfg_start = Path.cwd()
+    if args.from_git:
+        git_path = Path(args.from_git)
+        if git_path.parent.exists():
+            cfg_start = git_path.resolve().parent
     if args.config is not None and not args.config.exists():
         cfg_data, cfg_root = {}, args.config.parent.resolve()
     else:
-        cfg_data, cfg_root = check_slop.find_config(Path.cwd(), args.config)
+        cfg_data, cfg_root = check_slop.find_config(cfg_start, args.config)
     rules = check_slop.load_rules(args.rules_dir, packs={"all"})
     custom_items = cfg_data.get("custom_rules", [])
     if isinstance(custom_items, list) and custom_items:
@@ -359,8 +373,12 @@ def main(argv: list[str] | None = None) -> int:
         s_bad, s_good = test_pattern_on_examples(stemmed, bad_list, good_list)
         pattern = stemmed if (s_bad and s_good) else exact
 
-    bad_ok, good_ok = test_pattern_on_examples(pattern, bad_list, good_list)
-    corpus_hits = scan_corpus(pattern, args.corpus, [str(x) for x in cfg_data.get("ignore_paths", [])]) if args.corpus else []
+    try:
+        bad_ok, good_ok = test_pattern_on_examples(pattern, bad_list, good_list)
+        corpus_hits = scan_corpus(pattern, args.corpus, [str(x) for x in cfg_data.get("ignore_paths", [])]) if args.corpus else []
+    except re.error as exc:
+        print(f"Ошибка в regex: {exc}", file=sys.stderr)
+        return 2
 
     already_covered = any(
         phrase and (phrase.lower() in h["match"].lower() or h["match"].lower() in phrase.lower())

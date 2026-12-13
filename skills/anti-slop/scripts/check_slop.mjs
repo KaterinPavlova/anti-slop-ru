@@ -48,14 +48,19 @@ const QUOTE_TAG_OPEN_RX = /^<(blockquote|Blockquote|Quote)(?:\s|>|$)/;
 const JSX_TAG_STRIP_RX = /<\/?[A-Za-z][^>\n]*>/g;
 const INLINE_FORMAT_TAG_RX = /<\/?(?:strong|em|b|i|span|mark|u|s|small|sub|sup)\b[^>]*>/gi;
 const INLINE_EXT_TAG_RX = /<\/?(?:strong|em|b|i|span|mark|u|s|small|sub|sup|a|Link)\b[^>]*>/gi;
-const ARROW_INLINE_OPEN_RX = /((?:=>|\breturn|\?)\s*\(?\s*)<(?:strong|em|b|i|span|mark|u|s|small|sub|sup|a|Link)\b[^>]*>(.*)<\/(?:strong|em|b|i|span|mark|u|s|small|sub|sup|a|Link)\s*>/i;
+const INLINE_JSX_TAG_NAMES = new Set([
+  "strong", "em", "b", "i", "span", "mark", "u", "s", "small", "sub", "sup", "a", "link",
+]);
+const JSX_ROOT_PREFIX_RX = /(?:^|[=({\[,?:&|;>]|=>|\breturn)\s*$/;
+const JSX_TAG_TOKEN_RX = /<(\/?)([A-Za-z][A-Za-z0-9]*)([^>\n]*)>/g;
+const INLINE_TYPE_PTR_RX = /(?:^|(?<=\s))[A-Za-z_][A-Za-z0-9_]*\*(?=\s)/g;
 const CODE_STMT_RX = /(?:=>|===|!==|&&|\|\||\b(?:const|let|var|return|import|export|function|interface|type|throw|new)\b|[;={}()])/;
 
 const PY_WORD_BOUNDARY = "(?:(?<=[\\p{L}\\p{N}_])(?![\\p{L}\\p{N}_])|(?<![\\p{L}\\p{N}_])(?=[\\p{L}\\p{N}_]))";
 const YO_ANY_RX = /[\p{L}\p{N}_]*[ёЁ][\p{L}\p{N}_]*/gu;
 const YO_WORD_RX = new RegExp(`${PY_WORD_BOUNDARY}(?=[\\p{L}\\p{N}_]{2,})[\\p{L}\\p{N}_]*[ёЁ][\\p{L}\\p{N}_]*${PY_WORD_BOUNDARY}`, "gu");
 const UNAMBIGUOUS_E_FOR_YO_RX = new RegExp(
-  `${PY_WORD_BOUNDARY}(?:еще|ее|причем|вперед|придется|найдется|остается|дается|удается|живет|идет|ведет|несет|дает|встает|пойдет|пройдет|дойдет|найдет|придет|возьмет|начнет|поймет|приведет|вернется|надежн[\\p{L}\\p{N}_]*|серьезн[\\p{L}\\p{N}_]*|жестк[\\p{L}\\p{N}_]*|четк[\\p{L}\\p{N}_]*|тяжел[\\p{L}\\p{N}_]*|черн[\\p{L}\\p{N}_]*|объем(?:|а|у|ом|е|ов|ам|ами|ах)|отчет(?:|а|у|ом|е|ов|ам|ами|ах)|учет(?:|а|у|ом|е)|счет(?:|у|ом|е)|расчет(?:|а|у|ом|е|ов|ам|ами|ах)|разъем(?:|а|у|ом|е|ов|ам|ами|ах)|прием(?:|а|у|ом|е|ов|ам|ами|ах)|трех|четырех)${PY_WORD_BOUNDARY}`,
+  `${PY_WORD_BOUNDARY}(?:еще|ее|причем|вперед|придется|найдется|остается|дается|удается|живет|идет|ведет|несет|дает|встает|пойдет|пройдет|дойдет|найдет|придет|возьмет|начнет|поймет|приведет|вернется|надежн[\\p{L}\\p{N}_]*|серьезн[\\p{L}\\p{N}_]*|жестк[\\p{L}\\p{N}_]*|четк[\\p{L}\\p{N}_]*|тяжел[\\p{L}\\p{N}_]*|черн(?:ый|ого|ому|ым|ом|ая|ой|ую|ое|ые|ых|ыми)|объем(?:|а|у|ом|е|ов|ам|ами|ах)|отчет(?:|а|у|ом|е|ов|ам|ами|ах)|учет(?:|а|у|ом|е)|счет(?:|у|ом|е)|расчет(?:|а|у|ом|е|ов|ам|ами|ах)|разъем(?:|а|у|ом|е|ов|ам|ами|ах)|прием(?:|а|у|ом|е|ов|ам|ами|ах)|трех|четырех)${PY_WORD_BOUNDARY}`,
   "giu",
 );
 
@@ -127,6 +132,8 @@ export function pyRegexToJs(pattern, extraFlags = "gu") {
         out += inClass ? "\\p{L}\\p{N}_" : "[\\p{L}\\p{N}_]";
       } else if (!inClass && nxt === "W") {
         out += "[^\\p{L}\\p{N}_]";
+      } else if (inClass && nxt === "W") {
+        out += "\\P{L}\\P{N}_";
       } else if (!inClass && !REGEX_SAFE_ESCAPES.has(nxt)) {
         out += nxt;
       } else {
@@ -175,12 +182,16 @@ export function compileRuleItems(items, defaultCategory = "custom", defaultPack 
     } catch (err) {
       throw new ConfigError(`Ошибка в regex правила ${rid}: ${err.message}`);
     }
+    const rawProfiles = item.profiles === undefined ? ["article", "landing", "social", "docs", "strict"] : item.profiles;
+    if (!Array.isArray(rawProfiles) || !rawProfiles.every((p) => typeof p === "string")) {
+      throw new ConfigError(`Поле profiles у правила ${rid} должно быть массивом строк.`);
+    }
     loaded.push({
       id: rid,
       category: item.category || defaultCategory,
       label: item.label || rid,
       severity,
-      profiles: item.profiles || ["article", "landing", "social", "docs", "strict"],
+      profiles: rawProfiles,
       regex,
       why: item.why || "",
       replace_with: item.replace_with || "",
@@ -256,20 +267,117 @@ function findConfig(startDir, explicitPath) {
   return [{}, null];
 }
 
-function globToRegex(glob) {
-  let esc = glob.replace(/[.+^${}()|[\]\\]/g, "\\$&");
-  esc = esc
-    .replace(/\/\*\*\//g, "§MID§")
-    .replace(/\*\*\//g, "§LEAD§")
-    .replace(/\/\*\*/g, "§TAIL§")
-    .replace(/\*\*/g, "§ANY§")
-    .replace(/\*/g, "[^/]*")
-    .replace(/\?/g, "[^/]")
-    .replace(/§MID§/g, "(?:/.+)?/")
-    .replace(/§LEAD§/g, "(?:.*/)?")
-    .replace(/§TAIL§/g, "(?:/.+)?")
-    .replace(/§ANY§/g, ".*");
-  return new RegExp(`^${esc}$`);
+function globMatch(glob, text) {
+  let norm = glob.replace(/\*{2,}/g, "**");
+  while (norm.includes("/**/**/")) norm = norm.replace("/**/**/", "/**/");
+
+  const toks = [];
+  for (let i = 0; i < norm.length;) {
+    if (norm.startsWith("/**/", i)) {
+      toks.push(["LIT", "/"], ["LEAD", ""]);
+      i += 4;
+    } else if (norm.startsWith("**/", i)) {
+      toks.push(["LEAD", ""]);
+      i += 3;
+    } else if (norm.startsWith("/**", i)) {
+      toks.push(["TAIL", ""]);
+      i += 3;
+    } else if (norm.startsWith("**", i)) {
+      toks.push(["ANY", ""]);
+      i += 2;
+    } else if (norm[i] === "*") {
+      toks.push(["STAR", ""]);
+      i += 1;
+    } else if (norm[i] === "?") {
+      toks.push(["Q", ""]);
+      i += 1;
+    } else {
+      toks.push(["LIT", norm[i]]);
+      i += 1;
+    }
+  }
+
+  const eps = [];
+  const trans = [];
+  const newNode = () => {
+    const idx = eps.length;
+    eps.push([]);
+    trans.push(null);
+    return idx;
+  };
+
+  const start = newNode();
+  let cur = start;
+  for (const [kind, val] of toks) {
+    if (kind === "LIT") {
+      const nxt = newNode();
+      trans[cur] = ["LIT", val, nxt];
+      cur = nxt;
+    } else if (kind === "Q") {
+      const nxt = newNode();
+      trans[cur] = ["NON_SLASH", "", nxt];
+      cur = nxt;
+    } else if (kind === "STAR") {
+      const nxt = newNode();
+      eps[cur].push(nxt);
+      trans[cur] = ["NON_SLASH", "", cur];
+      cur = nxt;
+    } else if (kind === "ANY") {
+      const nxt = newNode();
+      eps[cur].push(nxt);
+      trans[cur] = ["ANY", "", cur];
+      cur = nxt;
+    } else if (kind === "LEAD") {
+      const nxt = newNode();
+      const anyNode = newNode();
+      const slashNode = newNode();
+      eps[cur].push(nxt, anyNode);
+      trans[anyNode] = ["ANY", "", anyNode];
+      eps[anyNode].push(slashNode);
+      trans[slashNode] = ["LIT", "/", nxt];
+      cur = nxt;
+    } else if (kind === "TAIL") {
+      const nxt = newNode();
+      const tailAny = newNode();
+      eps[cur].push(nxt);
+      trans[cur] = ["LIT", "/", tailAny];
+      eps[tailAny].push(nxt);
+      trans[tailAny] = ["ANY", "", tailAny];
+      cur = nxt;
+    }
+  }
+
+  const accept = cur;
+  const closure = (initial) => {
+    const res = new Set(initial);
+    const stack = [...initial];
+    while (stack.length) {
+      const node = stack.pop();
+      for (const nb of eps[node]) {
+        if (!res.has(nb)) {
+          res.add(nb);
+          stack.push(nb);
+        }
+      }
+    }
+    return res;
+  };
+
+  let states = closure([start]);
+  for (const ch of text) {
+    const nxtSet = new Set();
+    for (const s of states) {
+      const tr = trans[s];
+      if (!tr) continue;
+      const [tKind, tVal, target] = tr;
+      if (tKind === "ANY" || (tKind === "NON_SLASH" && ch !== "/") || (tKind === "LIT" && ch === tVal)) {
+        nxtSet.add(target);
+      }
+    }
+    states = closure(nxtSet);
+    if (!states.size) return false;
+  }
+  return states.has(accept);
 }
 
 function safeRealpath(p) {
@@ -292,10 +400,7 @@ function isIgnoredPath(filePath, cfgRoot, patterns) {
       rel = relFromRoot.replace(/\\/g, "/");
     }
   }
-  return patterns.some((p) => {
-    const rx = globToRegex(p);
-    return rx.test(rel) || rx.test(base);
-  });
+  return patterns.some((p) => globMatch(p, rel) || globMatch(p, base));
 }
 
 function parseFmListValue(raw) {
@@ -925,6 +1030,75 @@ function extractMultilineTemplates(text) {
   return [out.join(""), entries];
 }
 
+function stripNonJsxBraces(raw) {
+  const n = raw.length;
+  const out = raw.split("");
+  for (let i = 0; i < n;) {
+    if (raw[i] === "{") {
+      let depth = 1;
+      let j = i + 1;
+      while (j < n && depth > 0) {
+        if (raw[j] === "{") depth++;
+        else if (raw[j] === "}") depth--;
+        j++;
+      }
+      if (depth === 0) {
+        const inner = raw.slice(i + 1, j - 1);
+        if (!inner.includes("<") && !CYRILLIC_RX.test(inner)) {
+          for (let k = i; k < j; k++) out[k] = " ";
+          i = j;
+          continue;
+        }
+      }
+    }
+    i++;
+  }
+  return out.join("");
+}
+
+function normalizeInlineJsxTags(s) {
+  const parts = [];
+  let last = 0;
+  let outerDepth = 0;
+  const rootInlineStack = [];
+  JSX_TAG_TOKEN_RX.lastIndex = 0;
+  for (const m of s.matchAll(JSX_TAG_TOKEN_RX)) {
+    const isClose = Boolean(m[1]);
+    const tagLow = m[2].toLowerCase();
+    const attrs = m[3];
+    const selfClosing = !isClose && attrs.trimEnd().endsWith("/");
+    parts.push(s.slice(last, m.index));
+
+    if (INLINE_JSX_TAG_NAMES.has(tagLow)) {
+      if (selfClosing) {
+        parts.push(" ");
+      } else if (!isClose) {
+        if (outerDepth === 0) {
+          const prefix = parts.join("");
+          if (JSX_ROOT_PREFIX_RX.test(prefix)) {
+            rootInlineStack.push(tagLow);
+            outerDepth++;
+            parts.push("<_>");
+          }
+        }
+      } else if (rootInlineStack.length && rootInlineStack[rootInlineStack.length - 1] === tagLow && outerDepth === rootInlineStack.length) {
+        rootInlineStack.pop();
+        outerDepth = Math.max(0, outerDepth - 1);
+        parts.push("</_>");
+      }
+    } else {
+      if (!selfClosing) {
+        if (isClose) outerDepth = Math.max(0, outerDepth - 1);
+        else outerDepth++;
+      }
+      parts.push(m[0]);
+    }
+    last = m.index + m[0].length;
+  }
+  parts.push(s.slice(last));
+  return parts.join("");
+}
+
 function extractCodeStrings(lines) {
   const cleanedSource = stripJsCommentsAndConsole(lines.join("\n"));
   const [noTemplatesSource, templateEntries] = extractMultilineTemplates(cleanedSource);
@@ -958,10 +1132,7 @@ function extractCodeStrings(lines) {
     }
 
     const noQuotes = raw.replace(QUOTED_STR_RX, " ");
-    const noExpr = noQuotes
-      .replace(/\{[^{}<>А-Яа-яЁё]*\}/g, " ")
-      .replace(ARROW_INLINE_OPEN_RX, "$1<_>$2</_>")
-      .replace(INLINE_EXT_TAG_RX, "");
+    const noExpr = normalizeInlineJsxTags(stripNonJsxBraces(noQuotes));
     for (const m of noExpr.matchAll(/>([^<>]+)</g)) {
       flushJsx();
       const val = m[1].trim().replace(/\s+/g, " ");
@@ -1092,14 +1263,14 @@ function extractYamlStrings(lines) {
   let blockStartLine = 0;
   let blockParts = [];
 
-  const flushBlock = () => {
+  const flushBlock = (exitBlock = true) => {
     if (blockParts.length) {
       const joined = blockParts.join(" ").trim();
       if (CYRILLIC_RX.test(joined)) out.push([blockStartLine, joined]);
     }
-    blockIndent = null;
-    blockStartLine = 0;
     blockParts = [];
+    blockStartLine = 0;
+    if (exitBlock) blockIndent = null;
   };
 
   for (let i = 0; i < lines.length; i++) {
@@ -1109,14 +1280,15 @@ function extractYamlStrings(lines) {
     const strippedRaw = raw.trim();
     if (blockIndent !== null) {
       if (!strippedRaw) {
-        flushBlock();
+        flushBlock(false);
         continue;
       }
       if (indent >= blockIndent) {
+        if (!blockParts.length) blockStartLine = lineNo;
         blockParts.push(strippedRaw);
         continue;
       }
-      flushBlock();
+      flushBlock(true);
     }
 
     const stripped = stripYamlComment(strippedRaw);
@@ -1132,7 +1304,7 @@ function extractYamlStrings(lines) {
     const cleaned = (hasKey ? val : work).trim().replace(/^["']|["']$/g, "");
     if (CYRILLIC_RX.test(cleaned)) out.push([lineNo, cleaned]);
   }
-  flushBlock();
+  flushBlock(true);
   return out;
 }
 
@@ -1387,7 +1559,7 @@ function checkLists(filePath, lines, bodyStart, mode = "strict", ignoreQuotes = 
         replace_with: "Начните пункт с прописной буквы.",
       });
     }
-    let tailSrc = item.replace(LINK_URL_ONLY_RX, "]").replace(INLINE_FORMAT_TAG_RX, "");
+    let tailSrc = item.replace(LINK_URL_ONLY_RX, "]").replace(INLINE_EXT_TAG_RX, "");
     if (tailSrc.includes("-->")) tailSrc = tailSrc.replace(HTML_COMMENT_RX, "");
     const tail = tailSrc.replace(/[*_`\s]+$/g, "");
     const tailForPunct = tail.replace(/[»"')\]\s]+$/g, "");
@@ -1447,7 +1619,9 @@ function checkStars(filePath, lines, bodyStart, isMdx = false, ignoreQuotes = fa
     if (t.includes("-->")) t = t.replace(HTML_COMMENT_RX, "");
     if (t.includes("*/}")) t = t.replace(JSX_COMMENT_RX, "");
     t = t.replace(/`[^`]+`/g, "CODE");
-    if (t.includes("$")) t = t.replace(INLINE_MATH_RX, "MATH");
+    if (t.includes("$")) {
+      t = t.replace(/\$\$[^$\n]+\$\$/g, "MATH").replace(INLINE_MATH_RX, "MATH");
+    }
     if (t.includes("](")) t = t.replace(LINK_URL_ONLY_RX, "](URL)");
     if (t.includes("http")) t = t.replace(BARE_URL_RX, "URL");
     t = t
@@ -1471,7 +1645,8 @@ function checkStars(filePath, lines, bodyStart, isMdx = false, ignoreQuotes = fa
     const t2 = t.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
     const t3 = t2.replace(/\*([^*]+)\*/g, "<em>$1</em>");
     const t4 = t3.replace(UNPAIRED_ASCII_PTR_RX, "PTR");
-    if (t4.includes("*")) {
+    const t5 = t4.replace(INLINE_TYPE_PTR_RX, "PTR");
+    if (t5.includes("*")) {
       out.push({
         path: filePath,
         line: startLine,
@@ -1615,7 +1790,7 @@ function checkStars(filePath, lines, bodyStart, isMdx = false, ignoreQuotes = fa
       buf = [];
       if (stripped.startsWith("|")) {
         const rowClean = raw.trim().replace(INLINE_CODE_RX, "CODE").replace(/^\||\|$/g, "");
-        for (const cell of rowClean.split("|")) {
+        for (const cell of rowClean.split(/(?<!\\)\|/g)) {
           checkBlock([[lineNo, cell.trim()]]);
         }
       }
@@ -1896,7 +2071,8 @@ export function checkText(text, opts) {
   const filePath = opts.path || "<stdin>";
   const ext = filePath === "<stdin>" ? ".md" : path.extname(filePath).toLowerCase();
   const isCodeOrData = CODE_EXTS.has(ext) || [".json", ".yaml", ".yml"].includes(ext);
-  const lines = text.replace(/^\ufeff/, "").split(/\r?\n/);
+  const cleanText = text.replace(/^\ufeff/, "");
+  const lines = cleanText.split(/\r\n|\r|\n|\u2028|\u2029/);
   const ignoreMap = buildIgnoreMap(lines, !isCodeOrData);
 
   let bodyStart = 0;
@@ -1906,7 +2082,7 @@ export function checkText(text, opts) {
   if (CODE_EXTS.has(ext)) {
     proseEntries = extractCodeStrings(lines);
   } else if (ext === ".json") {
-    proseEntries = extractJsonStrings(text);
+    proseEntries = extractJsonStrings(cleanText);
   } else if (ext === ".yaml" || ext === ".yml") {
     proseEntries = extractYamlStrings(lines);
   } else {
@@ -2026,17 +2202,26 @@ function collectTargets(rawPaths) {
 }
 
 function collectGitStagedTargets() {
-  const res = spawnSync("git", ["diff", "--cached", "--name-only", "--diff-filter=ACMR", "-z"], { encoding: null });
+  const topRes = spawnSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" });
+  if (topRes.error || topRes.status !== 0 || !topRes.stdout.trim()) {
+    throw new ConfigError("Команда --git-staged должна запускаться внутри Git-репозитория.");
+  }
+  const repoRoot = topRes.stdout.trim();
+  const res = spawnSync("git", ["-C", repoRoot, "diff", "--cached", "--name-only", "--diff-filter=ACMR", "-z"], { encoding: null });
   if (res.error || res.status !== 0) {
     throw new ConfigError("Команда --git-staged должна запускаться внутри Git-репозитория.");
   }
   const rawItems = (res.stdout || Buffer.alloc(0)).toString("utf8").split("\0").filter(Boolean);
+  const cwd = process.cwd();
   const targets = [];
   for (const item of rawItems) {
-    if (!fs.existsSync(item) || !fs.statSync(item).isFile()) continue;
     const parts = item.split(/[\\/]/);
     if (parts.some((part) => SKIP_DIRS.has(part))) continue;
-    if (SUPPORTED_EXTS.has(path.extname(item).toLowerCase())) targets.push(item);
+    const full = path.join(repoRoot, item);
+    if (!fs.existsSync(full) || !fs.statSync(full).isFile()) continue;
+    if (!SUPPORTED_EXTS.has(path.extname(item).toLowerCase())) continue;
+    const rel = path.relative(cwd, full);
+    targets.push(rel || path.basename(full));
   }
   return targets;
 }

@@ -9,11 +9,12 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
 from dataclasses import asdict, dataclass, replace
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 DEFAULT_RULES_DIR = Path(__file__).resolve().parent.parent / "rules"
 TEXT_FM_KEYS = ("title", "description", "desc", "subtitle", "lead")
@@ -59,10 +60,12 @@ QUOTE_TAG_OPEN_RX = re.compile(r"^<(blockquote|Blockquote|Quote)(?:\s|>|$)")
 JSX_TAG_STRIP_RX = re.compile(r"</?[A-Za-z][^>\n]*>")
 INLINE_FORMAT_TAG_RX = re.compile(r"</?(?:strong|em|b|i|span|mark|u|s|small|sub|sup)\b[^>]*>", re.I)
 INLINE_EXT_TAG_RX = re.compile(r"</?(?:strong|em|b|i|span|mark|u|s|small|sub|sup|a|Link)\b[^>]*>", re.I)
-ARROW_INLINE_OPEN_RX = re.compile(
-    r"((?:=>|\breturn|\?)\s*\(?\s*)<(?:strong|em|b|i|span|mark|u|s|small|sub|sup|a|Link)\b[^>]*>(.*)</(?:strong|em|b|i|span|mark|u|s|small|sub|sup|a|Link)\s*>",
-    re.I,
-)
+INLINE_JSX_TAG_NAMES = {
+    "strong", "em", "b", "i", "span", "mark", "u", "s", "small", "sub", "sup", "a", "link",
+}
+JSX_ROOT_PREFIX_RX = re.compile(r"(?:^|[=({\[,?:&|;>]|=>|\breturn)\s*$")
+JSX_TAG_TOKEN_RX = re.compile(r"<(/?)([A-Za-z][A-Za-z0-9]*)([^>\n]*)>")
+INLINE_TYPE_PTR_RX = re.compile(r"(?:(?<=^)|(?<=\s))[A-Za-z_][A-Za-z0-9_]*\*(?=\s)")
 CODE_STMT_RX = re.compile(
     r"(?:=>|===|!==|&&|\|\||\b(?:const|let|var|return|import|export|function|interface|type|throw|new)\b|[;={}()])"
 )
@@ -75,7 +78,7 @@ UNAMBIGUOUS_E_FOR_YO_RX = re.compile(
     r"придется|найдется|остается|дается|удается|"
     r"живет|идет|ведет|несет|дает|встает|"
     r"пойдет|пройдет|дойдет|найдет|придет|возьмет|начнет|поймет|приведет|вернется|"
-    r"надежн\w*|серьезн\w*|жестк\w*|четк\w*|тяжел\w*|черн\w*|"
+    r"надежн\w*|серьезн\w*|жестк\w*|четк\w*|тяжел\w*|черн(?:ый|ого|ому|ым|ом|ая|ой|ую|ое|ые|ых|ыми)|"
     r"объем(?:|а|у|ом|е|ов|ам|ами|ах)|"
     r"отчет(?:|а|у|ом|е|ов|ам|ами|ах)|"
     r"учет(?:|а|у|ом|е)|"
@@ -224,13 +227,16 @@ def compile_rule_items(
             rx = re.compile(raw_pat, flags)
         except re.error as exc:
             raise ConfigError(f"Ошибка в regex правила {rid}: {exc}") from exc
+        raw_profiles = item.get("profiles", ["article", "landing", "social", "docs", "strict"])
+        if raw_profiles is None or not isinstance(raw_profiles, list) or not all(isinstance(p, str) for p in raw_profiles):
+            raise ConfigError(f"Поле profiles у правила {rid} должно быть массивом строк.")
         loaded.append(
             Rule(
                 id=rid,
                 category=str(item.get("category", default_category)),
                 label=str(item.get("label", rid)),
                 severity=severity,
-                profiles=tuple(str(p) for p in item.get("profiles", ["article", "landing", "social", "docs", "strict"])),  # type: ignore[union-attr]
+                profiles=tuple(raw_profiles),
                 regex=rx,
                 why=str(item.get("why", "")),
                 replace_with=str(item.get("replace_with", "")),
@@ -316,21 +322,119 @@ def find_config(start_dir: Path, explicit: Path | None) -> tuple[dict[str, objec
     return {}, None
 
 
-def glob_to_regex(glob: str) -> re.Pattern[str]:
-    esc = re.escape(glob)
-    esc = (
-        esc.replace(r"/\*\*/", "\x00MID\x00")
-        .replace(r"\*\*/", "\x00LEAD\x00")
-        .replace(r"/\*\*", "\x00TAIL\x00")
-        .replace(r"\*\*", "\x00ANY\x00")
-        .replace(r"\*", "[^/]*")
-        .replace(r"\?", "[^/]")
-        .replace("\x00MID\x00", "(?:/.+)?/")
-        .replace("\x00LEAD\x00", "(?:.*/)?")
-        .replace("\x00TAIL\x00", "(?:/.+)?")
-        .replace("\x00ANY\x00", ".*")
-    )
-    return re.compile(f"^{esc}$")
+def glob_match(glob: str, text: str) -> bool:
+    """Матчит glob (**/*/?) детерминированным NFA за O(|glob| * |text|) без экспоненциального backtracking."""
+    norm = re.sub(r"\*{2,}", "**", glob)
+    while "/**/**/" in norm:
+        norm = norm.replace("/**/**/", "/**/")
+
+    toks: list[tuple[str, str]] = []
+    i = 0
+    n = len(norm)
+    while i < n:
+        if norm.startswith("/**/", i):
+            toks.append(("LIT", "/"))
+            toks.append(("LEAD", ""))
+            i += 4
+        elif norm.startswith("**/", i):
+            toks.append(("LEAD", ""))
+            i += 3
+        elif norm.startswith("/**", i):
+            toks.append(("TAIL", ""))
+            i += 3
+        elif norm.startswith("**", i):
+            toks.append(("ANY", ""))
+            i += 2
+        elif norm[i] == "*":
+            toks.append(("STAR", ""))
+            i += 1
+        elif norm[i] == "?":
+            toks.append(("Q", ""))
+            i += 1
+        else:
+            toks.append(("LIT", norm[i]))
+            i += 1
+
+    eps: list[list[int]] = []
+    trans: list[tuple[str, str, int] | None] = []
+
+    def new_node() -> int:
+        idx = len(eps)
+        eps.append([])
+        trans.append(None)
+        return idx
+
+    start = new_node()
+    cur = start
+    for kind, val in toks:
+        if kind == "LIT":
+            nxt = new_node()
+            trans[cur] = ("LIT", val, nxt)
+            cur = nxt
+        elif kind == "Q":
+            nxt = new_node()
+            trans[cur] = ("NON_SLASH", "", nxt)
+            cur = nxt
+        elif kind == "STAR":
+            nxt = new_node()
+            eps[cur].append(nxt)
+            trans[cur] = ("NON_SLASH", "", cur)
+            cur = nxt
+        elif kind == "ANY":
+            nxt = new_node()
+            eps[cur].append(nxt)
+            trans[cur] = ("ANY", "", cur)
+            cur = nxt
+        elif kind == "LEAD":
+            nxt = new_node()
+            any_node = new_node()
+            slash_node = new_node()
+            eps[cur].append(nxt)
+            eps[cur].append(any_node)
+            trans[any_node] = ("ANY", "", any_node)
+            eps[any_node].append(slash_node)
+            trans[slash_node] = ("LIT", "/", nxt)
+            cur = nxt
+        elif kind == "TAIL":
+            nxt = new_node()
+            tail_any = new_node()
+            eps[cur].append(nxt)
+            trans[cur] = ("LIT", "/", tail_any)
+            eps[tail_any].append(nxt)
+            trans[tail_any] = ("ANY", "", tail_any)
+            cur = nxt
+
+    accept = cur
+
+    def closure(initial: set[int]) -> set[int]:
+        res = set(initial)
+        stack = list(initial)
+        while stack:
+            node = stack.pop()
+            for nb in eps[node]:
+                if nb not in res:
+                    res.add(nb)
+                    stack.append(nb)
+        return res
+
+    states = closure({start})
+    for ch in text:
+        nxt_set: set[int] = set()
+        for s in states:
+            tr = trans[s]
+            if tr is None:
+                continue
+            t_kind, t_val, target = tr
+            if (
+                (t_kind == "ANY")
+                or (t_kind == "NON_SLASH" and ch != "/")
+                or (t_kind == "LIT" and ch == t_val)
+            ):
+                nxt_set.add(target)
+        states = closure(nxt_set)
+        if not states:
+            return False
+    return accept in states
 
 
 def is_ignored_path(path: Path, config_root: Path | None, patterns: list[str]) -> bool:
@@ -338,11 +442,7 @@ def is_ignored_path(path: Path, config_root: Path | None, patterns: list[str]) -
         return path.name == ".antislop.json"
     resolved = path.resolve()
     rel = resolved.relative_to(config_root).as_posix() if config_root and resolved.is_relative_to(config_root) else path.as_posix()
-    for pat in patterns:
-        rx = glob_to_regex(pat)
-        if rx.match(rel) or rx.match(path.name):
-            return True
-    return False
+    return any(glob_match(pat, rel) or glob_match(pat, path.name) for pat in patterns)
 
 
 def _parse_fm_list_value(raw: str) -> list[str]:
@@ -1009,6 +1109,73 @@ def _extract_multiline_templates(text: str) -> tuple[str, list[tuple[int, str]]]
     return "".join(out), entries
 
 
+def _strip_non_jsx_braces(raw: str) -> str:
+    n = len(raw)
+    out = list(raw)
+    i = 0
+    while i < n:
+        if raw[i] == "{":
+            depth = 1
+            j = i + 1
+            while j < n and depth > 0:
+                if raw[j] == "{":
+                    depth += 1
+                elif raw[j] == "}":
+                    depth -= 1
+                j += 1
+            if depth == 0:
+                inner = raw[i + 1 : j - 1]
+                if "<" not in inner and not CYRILLIC_RX.search(inner):
+                    for k in range(i, j):
+                        out[k] = " "
+                    i = j
+                    continue
+        i += 1
+    return "".join(out)
+
+
+def _normalize_inline_jsx_tags(s: str) -> str:
+    parts: list[str] = []
+    last = 0
+    outer_depth = 0
+    root_inline_stack: list[str] = []
+
+    for m in JSX_TAG_TOKEN_RX.finditer(s):
+        is_close = bool(m.group(1))
+        tag_low = m.group(2).lower()
+        attrs = m.group(3)
+        self_closing = not is_close and attrs.rstrip().endswith("/")
+        parts.append(s[last : m.start()])
+
+        if tag_low in INLINE_JSX_TAG_NAMES:
+            if self_closing:
+                parts.append(" ")
+            elif not is_close:
+                if outer_depth == 0:
+                    prefix = "".join(parts)
+                    if JSX_ROOT_PREFIX_RX.search(prefix):
+                        root_inline_stack.append(tag_low)
+                        outer_depth += 1
+                        parts.append("<_>")
+            else:
+                if root_inline_stack and root_inline_stack[-1] == tag_low and outer_depth == len(root_inline_stack):
+                    root_inline_stack.pop()
+                    outer_depth = max(0, outer_depth - 1)
+                    parts.append("</_>")
+        else:
+            if not self_closing:
+                if is_close:
+                    outer_depth = max(0, outer_depth - 1)
+                else:
+                    outer_depth += 1
+            parts.append(m.group(0))
+
+        last = m.end()
+
+    parts.append(s[last:])
+    return "".join(parts)
+
+
 def extract_code_strings(lines: list[str]) -> list[tuple[int, str]]:
     """Извлекает русскоязычные строковые литералы и JSX-текст (включая многострочный) из .tsx/.jsx/.ts/.js."""
     cleaned_source = strip_js_comments_and_console("\n".join(lines))
@@ -1039,9 +1206,7 @@ def extract_code_strings(lines: list[str]) -> list[tuple[int, str]]:
                 out.append((line_no, val))
 
         no_quotes = QUOTED_STR_RX.sub(" ", raw)
-        no_expr = re.sub(r"\{[^{}<>А-Яа-яЁё]*\}", " ", no_quotes)
-        no_expr = ARROW_INLINE_OPEN_RX.sub(r"\1<_>\2</_>", no_expr)
-        no_expr = INLINE_EXT_TAG_RX.sub("", no_expr)
+        no_expr = _normalize_inline_jsx_tags(_strip_non_jsx_braces(no_quotes))
 
         # Замкнутые сегменты >текст< внутри строки
         for m in re.finditer(r">([^<>]+)<", no_expr):
@@ -1185,27 +1350,30 @@ def extract_yaml_strings(lines: list[str]) -> list[tuple[int, str]]:
     block_start_line = 0
     block_parts: list[str] = []
 
-    def flush_block() -> None:
+    def flush_block(*, exit_block: bool = True) -> None:
         nonlocal block_indent, block_start_line, block_parts
         if block_parts:
             joined = " ".join(block_parts).strip()
             if CYRILLIC_RX.search(joined):
                 out.append((block_start_line, joined))
-        block_indent = None
-        block_start_line = 0
         block_parts = []
+        block_start_line = 0
+        if exit_block:
+            block_indent = None
 
     for line_no, raw in enumerate(lines, 1):
         indent = len(raw) - len(raw.lstrip(" "))
         stripped_raw = raw.strip()
         if block_indent is not None:
             if not stripped_raw:
-                flush_block()
+                flush_block(exit_block=False)
                 continue
             if indent >= block_indent:
+                if not block_parts:
+                    block_start_line = line_no
                 block_parts.append(stripped_raw)
                 continue
-            flush_block()
+            flush_block(exit_block=True)
 
         stripped = _strip_yaml_comment(stripped_raw)
         if not stripped:
@@ -1221,7 +1389,7 @@ def extract_yaml_strings(lines: list[str]) -> list[tuple[int, str]]:
         if CYRILLIC_RX.search(cleaned):
             out.append((line_no, cleaned))
 
-    flush_block()
+    flush_block(exit_block=True)
     return out
 
 
@@ -1516,7 +1684,7 @@ def check_lists(
                 )
             )
         tail_src = LINK_URL_ONLY_RX.sub("]", item)
-        tail_src = INLINE_FORMAT_TAG_RX.sub("", tail_src)
+        tail_src = INLINE_EXT_TAG_RX.sub("", tail_src)
         if "-->" in tail_src:
             tail_src = HTML_COMMENT_RX.sub("", tail_src)
         tail = re.sub(r"[*_`\s]+$", "", tail_src)
@@ -1591,6 +1759,7 @@ def check_stars(
             t = JSX_COMMENT_RX.sub("", t)
         t = re.sub(r"`[^`]+`", "CODE", t)
         if "$" in t:
+            t = re.sub(r"\$\$[^$\n]+\$\$", "MATH", t)
             t = INLINE_MATH_RX.sub("MATH", t)
         if "](" in t:
             t = LINK_URL_ONLY_RX.sub("](URL)", t)
@@ -1617,7 +1786,8 @@ def check_stars(
         t2 = re.sub(r"\*\*([^*]+)\*\*", r"<strong>\1</strong>", t)
         t3 = re.sub(r"\*([^*]+)\*", r"<em>\1</em>", t2)
         t4 = UNPAIRED_ASCII_PTR_RX.sub("PTR", t3)
-        if "*" in t4:
+        t5 = INLINE_TYPE_PTR_RX.sub("PTR", t4)
+        if "*" in t5:
             findings.append(
                 Finding(
                     path=path,
@@ -1758,7 +1928,7 @@ def check_stars(
             buf = []
             if stripped.startswith("|"):
                 row_clean = INLINE_CODE_RX.sub("CODE", raw.strip()).strip("|")
-                for cell in row_clean.split("|"):
+                for cell in re.split(r"(?<!\\)\|", row_clean):
                     check_block([(line_no, cell.strip())])
             continue
         if stripped.startswith("<"):
@@ -2247,22 +2417,31 @@ def collect_targets(raw_paths: list[str]) -> list[Path]:
 
 
 def collect_git_staged_targets() -> list[Path]:
+    top_res = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True)
+    if top_res.returncode != 0 or not top_res.stdout.strip():
+        raise ConfigError("Команда --git-staged должна запускаться внутри Git-репозитория.")
+    repo_root = Path(top_res.stdout.strip())
     res = subprocess.run(
-        ["git", "diff", "--cached", "--name-only", "--diff-filter=ACMR", "-z"],
+        ["git", "-C", str(repo_root), "diff", "--cached", "--name-only", "--diff-filter=ACMR", "-z"],
         capture_output=True,
     )
     if res.returncode != 0:
         raise ConfigError("Команда --git-staged должна запускаться внутри Git-репозитория.")
     raw_items = [x for x in res.stdout.decode("utf-8", errors="replace").split("\0") if x]
+    cwd = Path.cwd()
     targets: list[Path] = []
     for item in raw_items:
-        p = Path(item)
-        if not p.is_file():
+        rel_parts = PurePosixPath(item).parts
+        if any(part in SKIP_DIRS for part in rel_parts):
             continue
-        if any(part in SKIP_DIRS for part in p.parts):
+        p = repo_root / item
+        if not p.is_file() or p.suffix.lower() not in SUPPORTED_EXTS:
             continue
-        if p.suffix.lower() in SUPPORTED_EXTS:
-            targets.append(p)
+        try:
+            disp = Path(os.path.relpath(p, cwd))
+        except ValueError:
+            disp = p
+        targets.append(disp)
     return targets
 
 
@@ -2423,6 +2602,9 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    if args.max_chars is not None and args.max_chars < 0:
+        print(f"Ошибка: некорректное значение --max-chars={args.max_chars}: ожидается целое число >= 0.", file=sys.stderr)
+        return 2
     cats = _collect_csv_arg([args.categories]) if args.categories else None
     cli_packs = _collect_csv_arg(args.packs) if args.packs else None
     cli_ignore_rules = _collect_csv_arg(args.ignore_rule)

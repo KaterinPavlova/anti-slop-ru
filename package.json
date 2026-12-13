@@ -19,6 +19,8 @@
     "skills/",
     "hooks/",
     "rules/",
+    "!**/__pycache__/**",
+    "!**/*.pyc",
     "README.md",
     "LICENSE"
   ],

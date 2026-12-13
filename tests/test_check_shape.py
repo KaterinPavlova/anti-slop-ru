@@ -24,6 +24,10 @@ class CheckShapeTests(unittest.TestCase):
         self.assertGreater(m.p90_words, m.median_words)
         self.assertGreater(m.subord_per_sent, 0.0)
 
+        m_bom = check_shape.analyze_text("\ufeff" + sample, path="sample.md")
+        self.assertEqual(m_bom.words, m.words)
+        self.assertEqual(m_bom.sentences, m.sentences)
+
     def test_compare_detects_flattening_and_preserves_lively_edit(self) -> None:
         before_text = (
             "Честно, сначала я думал, что проблема только в одном парсере, который читал таблицы без заголовков.\n"

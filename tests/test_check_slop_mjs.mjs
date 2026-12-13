@@ -507,6 +507,56 @@ test("Round 2 nitpicker regressions: parity on TSX, Markdown, BOM, YAML, CLI, an
     );
     assert.equal(symRun.status, 0);
     assert.ok(JSON.parse(symRun.stdout).findings.some((f) => f.rule_id === "slop-intro-in-practice"));
+
+    // 6. Round 3 parity: TSX inline tags & arrows, BOM JSON, YAML blank-line block, subdir --git-staged, [\W]
+    const tsxR3 =
+      "export function Card({ show, go }: any) {\n" +
+      "  const el = <strong>На практике схема ломается</strong>;\n" +
+      "  const arr = [<span>Живая связка</span>];\n" +
+      "  return (\n" +
+      "    <div>\n" +
+      "      {show && <span>В кратчайшие сроки</span>}\n" +
+      "      <p>Это делает <Link href='/x' onClick={() => go()}>наш процесс</Link> прозрачным.</p>\n" +
+      "    </div>\n" +
+      "  );\n" +
+      "}\n";
+    const tsxR3Ids = new Set(
+      checkText(tsxR3, { path: "Card.tsx", rules, profile: "landing" }).map((f) => `${f.line}:${f.rule_id}`),
+    );
+    assert.ok(tsxR3Ids.has("2:slop-intro-in-practice"));
+    assert.ok(tsxR3Ids.has("3:slop-live-bundle"));
+    assert.ok(tsxR3Ids.has("6:bur-marketing-cliches"));
+    assert.ok(tsxR3Ids.has("7:calque-makes-manageable"));
+
+    const bomJsonHits = checkText('\ufeff{\n  "title": "На практике работает"\n}\n', { path: "bom.json", rules, profile: "article" });
+    assert.deepEqual(bomJsonHits.map((f) => [f.line, f.rule_id]), [[2, "slop-intro-in-practice"]]);
+
+    const yamlR3 = checkText("desc: |\n  Строка 1\n\n  # На практике строка 2\n", { path: "r3.yaml", rules, profile: "article" });
+    assert.deepEqual(yamlR3.map((f) => [f.line, f.rule_id]), [[4, "slop-intro-in-practice"]]);
+
+    assert.deepEqual(checkText("Ещё один черновик готов.\n", { path: "yo3.md", rules, profile: "article" }), []);
+    assert.deepEqual(
+      checkText("Функция принимает char* s, *Harness Engineering* и $$a * b$$.\n", { path: "stars3.md", rules, profile: "article" }),
+      [],
+    );
+    assert.ok(pyRegexToJs("[\\W]").test("!"));
+
+    // Subdirectory --git-staged parity
+    const gitRepo = path.join(symTmp, "gitrepo");
+    const docsSub = path.join(gitRepo, "docs");
+    fs.mkdirSync(docsSub, { recursive: true });
+    spawnSync("git", ["init"], { cwd: gitRepo });
+    spawnSync("git", ["config", "user.email", "t@example.com"], { cwd: gitRepo });
+    spawnSync("git", ["config", "user.name", "T"], { cwd: gitRepo });
+    fs.writeFileSync(path.join(docsSub, "a.md"), "На практике ошибка.\n", "utf8");
+    spawnSync("git", ["add", "docs/a.md"], { cwd: gitRepo });
+    const stagedSub = spawnSync(
+      process.execPath,
+      [path.join(ROOT, "scripts", "check_slop.mjs"), "--git-staged", "--format", "json"],
+      { cwd: docsSub, encoding: "utf8" },
+    );
+    assert.equal(stagedSub.status, 0);
+    assert.ok(JSON.parse(stagedSub.stdout).findings.some((f) => f.rule_id === "slop-intro-in-practice"));
   } finally {
     fs.rmSync(symTmp, { recursive: true, force: true });
   }

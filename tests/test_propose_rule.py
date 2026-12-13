@@ -260,6 +260,23 @@ class ProposeRuleTests(unittest.TestCase):
             self.assertEqual(res["corpus_hits"], [])
             self.assertEqual(res["rule"]["examples"]["good"], ["Сервис работает с перебоями."])
 
+        # 4. Round 3: slash phrase, single-file corpus inside tests/, invalid --pattern exit 2
+        pat_slash = propose_rule.build_regex("вопрос/ответ", stem=False)
+        ok_b, ok_g = propose_rule.test_pattern_on_examples(pat_slash, ["Формат вопрос/ответ."], ["Формат интервью."])
+        self.assertTrue(ok_b and ok_g)
+
+        bad_pat = subprocess.run(
+            [
+                sys.executable,
+                str(ROOT / "scripts" / "propose_rule.py"),
+                "--bad", "плохо", "--good", "хорошо", "--pattern", "[invalid",
+            ],
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        self.assertEqual(bad_pat.returncode, 2)
+
 
 if __name__ == "__main__":
     unittest.main()

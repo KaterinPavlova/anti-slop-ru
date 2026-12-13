@@ -795,6 +795,98 @@ class LinterBehaviorTests(unittest.TestCase):
             self.assertEqual(hook_res.returncode, 0)
             self.assertEqual(json.loads(hook_res.stdout)["decision"], "block")
 
+    def test_round3_nitpicker_regressions(self) -> None:
+        # 1. TSX inline tags outside arrow/return, conditional braces, onClick arrow inside Link, fragments
+        tsx = (
+            "export function Card({ show, go }: any) {\n"
+            "  const el = <strong>На практике схема ломается</strong>;\n"
+            "  const arr = [<span>Живая связка</span>];\n"
+            "  return (\n"
+            "    <div>\n"
+            "      {show && <span>В кратчайшие сроки</span>}\n"
+            "      <p>Это делает <Link href='/x' onClick={() => go()}>наш процесс</Link> прозрачным.</p>\n"
+            "    </div>\n"
+            "  );\n"
+            "}\n"
+        )
+        res_tsx = check_slop.check_text(tsx, path="Card.tsx", rules=self.rules, profile="landing")
+        ids_by_line = {(f.line, f.rule_id) for f in res_tsx}
+        self.assertIn((2, "slop-intro-in-practice"), ids_by_line)
+        self.assertIn((3, "slop-live-bundle"), ids_by_line)
+        self.assertIn((6, "bur-marketing-cliches"), ids_by_line)
+        self.assertIn((7, "calque-makes-manageable"), ids_by_line)
+
+        # 2. YAML multi-line block scalar with blank line and leading # prose
+        yaml_txt = "desc: |\n  Строка 1\n\n  # На практике строка 2\nnext: Обычный заголовок\n"
+        res_yaml = check_slop.check_text(yaml_txt, path="cfg.yaml", rules=self.rules, profile="article")
+        self.assertEqual([(f.line, f.rule_id) for f in res_yaml], [(4, "slop-intro-in-practice")])
+
+        # 3. slop-phantom-source ignores IGNORECASE trap, chernovik passes yo check, glob ReDoS fast, C pointers/pipes pass stars
+        self.assertTrue(
+            any(
+                f.rule_id == "slop-phantom-source"
+                for f in check_slop.check_text("Согласно исследованию за 2025 год команды теряют время.\n", path="a.md", rules=self.rules, profile="article")
+            )
+        )
+        self.assertEqual(
+            check_slop.check_text("Ещё один черновик готов.\n", path="b.md", rules=self.rules, profile="article"),
+            [],
+        )
+        self.assertEqual(
+            check_slop.check_text(
+                "Функция принимает char* s, *Harness Engineering* и формулу $$a * b$$.\n\n| Поле |\n| --- |\n| **Жирный \\| тест** |\n\n- Читайте [доку](https://ex.com).\n",
+                path="c.md",
+                rules=self.rules,
+                profile="article",
+            ),
+            [],
+        )
+        self.assertFalse(check_slop.is_ignored_path(Path("a" * 35), None, ["a**a**a**a**a**a**a**a**a**a**b"]))
+
+        # 4. CLI --git-staged from subdir + invalid custom profiles + negative --max-chars
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            subprocess.run(["git", "init"], cwd=repo, capture_output=True, check=True)
+            subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=repo, capture_output=True, check=True)
+            subprocess.run(["git", "config", "user.name", "Tester"], cwd=repo, capture_output=True, check=True)
+            docs = repo / "docs"
+            docs.mkdir()
+            staged_doc = docs / "note.md"
+            staged_doc.write_text("На практике тут ошибка.\n", encoding="utf-8")
+            subprocess.run(["git", "add", "docs/note.md"], cwd=repo, capture_output=True, check=True)
+
+            staged_proc = subprocess.run(
+                [sys.executable, str(ROOT / "scripts" / "check_slop.py"), "--git-staged", "--format", "json"],
+                cwd=docs,
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+            self.assertEqual(staged_proc.returncode, 0, staged_proc.stderr)
+            staged_json = json.loads(staged_proc.stdout)
+            self.assertTrue(any(f["rule_id"] == "slop-intro-in-practice" for f in staged_json["findings"]))
+
+            neg_mc = subprocess.run(
+                [sys.executable, str(ROOT / "scripts" / "check_slop.py"), "--max-chars", "-1", "-"],
+                input="Текст.\n",
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+            self.assertEqual(neg_mc.returncode, 2)
+
+            (repo / ".antislop.json").write_text(
+                json.dumps({"custom_rules": [{"id": "bad", "pattern": "тест", "profiles": 123}]}),
+                encoding="utf-8",
+            )
+            bad_prof = subprocess.run(
+                [sys.executable, str(ROOT / "scripts" / "check_slop.py"), str(staged_doc)],
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+            self.assertEqual(bad_prof.returncode, 2)
+
 
 if __name__ == "__main__":
     unittest.main()
