@@ -1,0 +1,13 @@
+{
+  "name": "anti-slop-ru-marketplace",
+  "owner": {
+    "name": "Katerina Pavlova"
+  },
+  "plugins": [
+    {
+      "name": "anti-slop-ru",
+      "source": "./",
+      "description": "Русский анти-слоп линтер, автофикс типографики, подключение спеллчекеров и 6 скиллов вычитки готовых текстов после ИИ-агентов."
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "name": "anti-slop-ru",
+  "version": "0.3.0",
+  "description": "Русский анти-слоп линтер, автофикс типографики, подключение спеллчекеров и скиллы вычитки готовых текстов для ИИ-агентов.",
+  "author": {
+    "name": "Katerina Pavlova",
+    "url": "https://github.com/KaterinPavlova"
+  },
+  "homepage": "https://github.com/KaterinPavlova/anti-slop-ru",
+  "repository": "https://github.com/KaterinPavlova/anti-slop-ru",
+  "license": "MIT",
+  "keywords": ["russian", "anti-slop", "linter", "typography", "review", "languagetool", "yaspeller", "vale", "claude-code", "codex", "cursor"],
+  "skills": "./skills/",
+  "commands": "./commands/",
+  "hooks": "./hooks/hooks.json"
+}

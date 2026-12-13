@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "anti-slop-ru Rule Catalog",
+  "type": "object",
+  "required": ["category", "rules"],
+  "properties": {
+    "category": { "type": "string", "minLength": 1 },
+    "pack": { "type": "string", "minLength": 1 },
+    "default": { "type": "boolean" },
+    "title": { "type": "string" },
+    "description": { "type": "string" },
+    "rules": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "label", "severity", "profiles", "pattern", "why", "replace_with", "examples"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z0-9-]+$" },
+          "label": { "type": "string", "minLength": 1 },
+          "severity": { "enum": ["WARN", "ERROR"] },
+          "profiles": {
+            "type": "array",
+            "items": { "enum": ["article", "landing", "social", "docs", "strict"] },
+            "minItems": 1
+          },
+          "pattern": { "type": "string", "minLength": 1 },
+          "flags": {
+            "type": "array",
+            "items": { "enum": ["IGNORECASE", "MULTILINE", "DOTALL"] }
+          },
+          "why": { "type": "string", "minLength": 1 },
+          "replace_with": { "type": "string", "minLength": 1 },
+          "examples": {
+            "type": "object",
+            "required": ["bad", "good"],
+            "properties": {
+              "bad": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
+              "good": { "type": "array", "items": { "type": "string" }, "minItems": 1 }
+            }
+          }
+        }
+      }
+    }
+  }
+}

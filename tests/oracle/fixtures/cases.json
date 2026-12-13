@@ -1,0 +1,84 @@
+[
+  {
+    "name": "blog-article-seo-and-quotes",
+    "path": "article.md",
+    "profile": "article",
+    "packs": [],
+    "options": {
+      "yoMode": "forbid",
+      "semicolonMode": "error",
+      "ignoreQuotes": true,
+      "ignoreInlineQuotes": true,
+      "ignorePhrases": ["живая связка сервисов"]
+    },
+    "input": "---\ntitle: Как собрать базу регламентов\n---\n\n> На практике мы тратили три часа каждую пятницу.\n\nКлиент отметил: «По сути эта схема ломается каждую неделю».\n\nЗапрос из брифа: живая связка сервисов без ручных правок.\n\nЕщё один отчёт; команда построила процесс.\n",
+    "expected": [
+      { "line": 11, "level": "ERROR", "rule_id": "typo-semicolon" },
+      { "line": 11, "level": "ERROR", "rule_id": "typo-yo-forbid" }
+    ]
+  },
+  {
+    "name": "landing-jsx-cards-and-marketing-pack",
+    "path": "Pricing.tsx",
+    "profile": "landing",
+    "packs": ["marketing"],
+    "options": {},
+    "input": "export function Pricing() {\n  return (\n    <section>\n      <h2>Платформа для команд</h2>\n      <p>Внедрение в <strong>кратчайшие</strong> сроки.</p>\n    </section>\n  );\n}\n",
+    "expected": [
+      { "line": 4, "level": "WARN", "rule_id": "bur-product-categories" },
+      { "line": 5, "level": "WARN", "rule_id": "bur-marketing-cliches" }
+    ]
+  },
+  {
+    "name": "landing-markdown-no-period-lists",
+    "path": "features.md",
+    "profile": "landing",
+    "packs": [],
+    "options": {
+      "listsMode": "no-period"
+    },
+    "input": "- Готовый шаблон страницы без точки в конце\n- Быстрый поиск по разделам\n",
+    "expected": []
+  },
+  {
+    "name": "social-thread-chunks-with-emoji-and-ignore",
+    "path": "thread.md",
+    "profile": "social",
+    "packs": [],
+    "options": {
+      "maxChars": 500,
+      "chunkSeparator": "^[ \\t]*---[ \\t]*$"
+    },
+    "input": "команда настроила проверку текста до публикации 🙃\n\n---\n\nна практике эта схема ломается быстрее <!-- antislop:ignore slop-intro-in-practice -->\n",
+    "expected": [
+      { "line": 5, "level": "WARN", "rule_id": "slop-scheme-breaks" }
+    ]
+  },
+  {
+    "name": "docs-mdx-codeblock-and-cli-flags",
+    "path": "cli.mdx",
+    "profile": "docs",
+    "packs": [],
+    "options": {
+      "ignoreQuotes": true
+    },
+    "input": "<CodeBlock language=\"bash\">\n# На практике это пример\nanti-slop-ru check --strict\n</CodeBlock>\n\n- `--dry-run`\n- Запустите проверку в текущем каталоге.\n\n<Note>В таком подходе все тихо ломается.</Note>\n",
+    "expected": [
+      { "line": 9, "level": "WARN", "rule_id": "calque-silent-failure" }
+    ]
+  },
+  {
+    "name": "spoken-script-taste-and-opt-in",
+    "path": "pitch.md",
+    "profile": "social",
+    "packs": ["taste"],
+    "options": {
+      "listsMode": "ignore",
+      "stars": false
+    },
+    "input": "Еще вчера мы тратили по два часа на ручную вычитку.\nА потом запустили проверку, и вот почему это важно для команды!\n- короткий тезис без точки\n",
+    "expected": [
+      { "line": 2, "level": "WARN", "rule_id": "slop-synthetic-wisdom" }
+    ]
+  }
+]

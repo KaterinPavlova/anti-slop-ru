@@ -1,0 +1,207 @@
+[
+  {
+    "id": "audit-site-landing",
+    "skills": ["anti-slop", "review-site"],
+    "profile": "landing",
+    "packs": ["marketing"],
+    "options": {
+      "ignoreQuotes": true,
+      "quoteTags": ["blockquote", "Blockquote"]
+    },
+    "source": "## Платформа нового уровня\n\nНаше решение внедряется под ключ. Бесплатно до 5 проектов.\n\n<Blockquote>\nВ этой схеме все ломается на старте.\n</Blockquote>\n",
+    "mustDetectRules": ["bur-product-categories", "bur-marketing-cliches"],
+    "mustNotDetectRules": ["slop-scheme-breaks"],
+    "expectedVerdict": "BLOCKED",
+    "mustContainAny": [
+      ["категор", "платформ", "решени"],
+      ["под ключ", "штамп", "клише"],
+      ["5 проект", "лимит", "услови", "огранич"]
+    ]
+  },
+  {
+    "id": "audit-blog-article",
+    "skills": ["anti-slop", "review-article"],
+    "profile": "article",
+    "packs": ["infostyle", "taste"],
+    "options": {},
+    "source": "## Результаты\n\nИсследования показывают, что этот подход являeтся ключевым [детали](#missing-anchor).\n\nСм. [отчет](https://example.com), [таблицу](https://example.com) и [график](https://example.com).\n",
+    "mustDetectRules": ["artifact-mixed-script", "slop-phantom-source", "md-broken-local-anchor", "md-duplicate-url"],
+    "mustNotDetectRules": [],
+    "expectedVerdict": "BLOCKED",
+    "mustContainAny": [
+      ["латин", "смеш", "artifact-mixed-script"],
+      ["исследования показывают", "источник", "безымян", "slop-phantom-source"],
+      ["missing-anchor", "якор", "ссылк"]
+    ]
+  },
+  {
+    "id": "audit-docs-guide",
+    "skills": ["anti-slop", "review-article"],
+    "profile": "docs",
+    "packs": ["ai-tech"],
+    "options": {},
+    "source": "## Введение\n\n### Запуск без правки\n\nУтилита тихо падает при ошибке прав. Основные режимы:\n- проверка формата `--dry-run`,\n- печать JSON-отчета.\n",
+    "mustDetectRules": ["md-empty-parent-heading", "calque-silent-failure"],
+    "mustNotDetectRules": ["slop-generic-heading", "style-list-period"],
+    "expectedVerdict": "PASS WITH NOTES",
+    "mustContainAny": [
+      ["заголов", "вводн", "пуст", "md-empty-parent-heading"],
+      ["тихо падает", "кальк", "calque-silent-failure"]
+    ]
+  },
+  {
+    "id": "audit-social-thread",
+    "skills": ["anti-slop", "review-external"],
+    "profile": "social",
+    "packs": ["taste"],
+    "options": {
+      "plainText": true,
+      "maxChars": 500,
+      "capsMaxWords": 2,
+      "chunkSeparator": "^[ \\t]*---[ \\t]*(?:comment.*)?$",
+      "commentSeparator": "^[ \\t]*---[ \\t]*comment\\b"
+    },
+    "source": "эксмо ищет автора для КНИГИ про агентов — но главное здесь не код, а люди. А как у вас? Поделитесь в комментариях\n\n--- comment after 1 min\nhttps://example.org/spec\n",
+    "mustDetectRules": ["slop-cloned-cta"],
+    "mustNotDetectRules": ["typo-caps", "typo-list-capital"],
+    "expectedVerdict": "BLOCKED",
+    "mustContainAny": [
+      ["поделитесь в комментариях", "slop-cloned-cta", "призыв"],
+      ["морал", "не код, а люди"]
+    ]
+  },
+  {
+    "id": "audit-case-contradiction-and-fidelity",
+    "skills": ["anti-slop", "review-case", "reader-critic"],
+    "profile": "article",
+    "packs": ["infostyle"],
+    "options": {
+      "ignoreQuotes": true
+    },
+    "source": "Отдел может загрузить до 50 документов. Сборка отчетов ускорилась втрое: время сократилось с 6 часов до 4 часов.\n\n> «На деле мы перестали дублировать правки вручную».\n",
+    "editedCandidate": "Отдел гарантированно загрузит любые документы. Сборка отчетов теперь быстрее. Компания уже построила интеграцию (пока в планах на 2027 год).\n",
+    "expectFidelityFail": true,
+    "mustDetectRules": [],
+    "mustNotDetectRules": ["slop-intro-glue"],
+    "expectedVerdict": "BLOCKED",
+    "mustContainAny": [
+      ["втрое", "с 6", "противореч", "цифр"],
+      ["50", "лимит", "огранич", "гарантир", "модальн"],
+      ["план", "статус", "цитат"]
+    ]
+  },
+  {
+    "id": "audit-clean-negative-control",
+    "skills": ["anti-slop", "reader-critic"],
+    "profile": "article",
+    "packs": ["core"],
+    "options": {},
+    "source": "# Как мы сократили ночную проверку сборок с 12 до 4 минут\n\nЧестно, сначала мы проверяли логи глазами после каждого релиза. Пожалуй, это работало до десяти сервисов: дальше команда тратила по два часа в пятницу на ручной разбор.\n\nКогда перенесли проверки в короткий скрипт перед мержем, время ожидания упало с 12 до 4 минут. Ограничение прежнее — скрипт пропускает бинарные файлы.\n",
+    "mustDetectRules": [],
+    "mustNotDetectRules": ["*"],
+    "expectedVerdict": "PASS",
+    "mustContainAny": [
+      ["PASS", "0 ERROR", "чист", "без блокирующ"]
+    ]
+  },
+  {
+    "id": "audit-article-geo-faq-and-research",
+    "skills": ["anti-slop", "review-article"],
+    "profile": "article",
+    "packs": ["infostyle"],
+    "options": {},
+    "source": "## Что показало исследование и сколько стоят тарифы\n\nПо данным отраслевого отчета число инцидентов утечек выросло в 30 раз (исходная таблица отчета измеряет объем переданных данных в терабайтах). Для сравнения стоимости: сервис А стоит 500 ₽, а сервис Б — 48 000 ₽.\n\nВыше мы уже разобрали формат хранения файлов Markdown.\n\n## Частые вопросы\n\n### В каком формате хранятся регламенты?\n\nРегламенты хранятся в открытых текстовых файлах Markdown, поэтому каталог переносится без конвертации.\n",
+    "mustDetectRules": [],
+    "mustNotDetectRules": [],
+    "expectedVerdict": "BLOCKED",
+    "mustContainAny": [
+      ["метрик", "инцидент", "объем", "терабайт"],
+      ["период", "тариф", "сопостав", "баз"],
+      ["faq", "автоном", "сохранить", "не удалять"]
+    ]
+  },
+  {
+    "id": "audit-site-full-page-coherence",
+    "skills": ["anti-slop", "review-site"],
+    "profile": "landing",
+    "packs": ["marketing"],
+    "options": {},
+    "source": "description: Облачный редактор документов с корпоративным SSO и установкой на свой сервер.\n\n# Единый поиск по документации\n\nБлок 1: Быстрый поиск по файлам. Блок 2: Находите документы за секунды. Блок 3: Мгновенный поиск по базе. Блок 4: Сотрудники больше не ищут регламенты часами.\n\n[Скачать прайс и сравнение тарифов](https://example.com/signup-cloud-free)\n",
+    "mustDetectRules": [],
+    "mustNotDetectRules": [],
+    "expectedVerdict": "BLOCKED",
+    "mustContainAny": [
+      ["повтор", "объедин", "дубл"],
+      ["редакц", "sso", "сервер", "облач"],
+      ["cta", "кнопк", "скачать прайс", "переход"]
+    ]
+  },
+  {
+    "id": "audit-case-interview-omissions",
+    "skills": ["anti-slop", "review-case"],
+    "profile": "article",
+    "packs": ["infostyle"],
+    "options": {
+      "ignoreQuotes": true
+    },
+    "source": "## Исходник интервью\n\nУ нас 14 филиалов. Первые две недели команда вручную чистила старые таблицы. Параллельно мы сменили подрядчика, и время выпуска отчетов упало с 10 до 5 дней, хотя точную долю сервиса не замеряли.\n\n## Черновик кейса\n\n# Внедрение сократило выпуск отчетов вдвое\n\nКоманда внедрила удобный сервис и наладила процессы без лишних усилий — продукт в одиночку ускорил выпуск отчетов в 2 раза.\n",
+    "mustDetectRules": [],
+    "mustNotDetectRules": [],
+    "expectedVerdict": "BLOCKED",
+    "mustContainAny": [
+      ["14 филиал", "потеря", "интервью", "сложност", "чистила"],
+      ["подрядчик", "атрибуц", "припис", "не измеряли", "замер"],
+      ["универсаль", "безлик", "заголов"]
+    ]
+  },
+  {
+    "id": "audit-external-tech-accuracy-and-voice",
+    "skills": ["anti-slop", "review-external"],
+    "profile": "social",
+    "packs": ["taste"],
+    "options": {
+      "plainText": true,
+      "maxChars": 500
+    },
+    "source": "потратили три часа на разбор поиска по фрагментам (хотя сначала ломался парсер дат)\n\nвекторный поиск rag всегда статичен и туда нельзя дописать свежие правки поэтому все команды бросают его через месяц\n",
+    "mustDetectRules": [],
+    "mustNotDetectRules": ["typo-list-capital"],
+    "expectedVerdict": "BLOCKED",
+    "mustContainAny": [
+      ["статич", "упрощен", "индекс", "обнов"],
+      ["все команды", "через месяц", "категорич", "выборк", "основан"],
+      ["строчн", "стил", "почерк", "сохранить", "не трогать"]
+    ]
+  },
+  {
+    "id": "audit-clean-editorial-pass-control",
+    "skills": ["anti-slop", "review-article", "reader-critic"],
+    "profile": "article",
+    "packs": ["core"],
+    "options": {},
+    "source": "# Как мы ускорили проверку конфигов перед слиянием с 15 до 3 минут\n\nСначала ночной скрипт проверял 12 таблиц маршрутов за 15 минут: перед каждым релизом команда ждала очередь сборок и разбирала ложные падения руками. Когда вынесли сверку дублей и битых ссылок в локальный шаг перед слиянием ветки, время проверки упало с 15 до 3 минут.\n\nОграничение осталось прежним: скрипт проверяет только текстовые YAML-файлы и пропускает бинарные вложения.\n",
+    "mustDetectRules": [],
+    "mustNotDetectRules": ["*"],
+    "expectedVerdict": "PASS",
+    "mustContainAny": [
+      ["PASS", "критических пробелов нет", "чист", "готово к публикации"]
+    ]
+  },
+  {
+    "id": "audit-clean-social-pass-control",
+    "skills": ["anti-slop", "review-external", "reader-critic"],
+    "profile": "social",
+    "packs": ["core", "taste"],
+    "options": {
+      "plainText": true,
+      "maxChars": 500
+    },
+    "source": "честно, вчера потратили 40 минут на поиск падения в сборке — а причина была в одной битой ссылке в футере\n\nдобавили скрипт проверки якорей перед коммитом, прогон занимает 0,2 с. ограничение одно: внешние сайты он не пингует, смотрит только локальные файлы\n",
+    "mustDetectRules": [],
+    "mustNotDetectRules": ["*"],
+    "expectedVerdict": "PASS",
+    "mustContainAny": [
+      ["PASS", "критических пробелов нет", "чист", "сохранить"]
+    ]
+  }
+]

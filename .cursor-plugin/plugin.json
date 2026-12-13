@@ -1,0 +1,8 @@
+{
+  "name": "anti-slop-ru",
+  "version": "0.3.0",
+  "description": "Russian anti-slop linter, typography auto-fixer, spellchecker connectors, and post-agent review skills.",
+  "repository": "https://github.com/KaterinPavlova/anti-slop-ru",
+  "license": "MIT",
+  "skills": "./skills/"
+}

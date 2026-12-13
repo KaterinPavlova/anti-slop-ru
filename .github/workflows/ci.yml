@@ -1,0 +1,94 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Run unit, oracle, eval smoke, and repo hygiene checks
+        run: npm run check:all
+      - name: Check ESM syntax
+        run: node --check bin/anti-slop-ru.mjs && find src evals tests scripts -name '*.mjs' -print0 | xargs -0 -n1 node --check
+      - name: Strict self-lint
+        run: |
+          STRICT_FILES=(
+            README.md
+            AGENTS.md
+            hooks/README.md
+            rules/README.md
+            evals/README.md
+            .github/pull_request_template.md
+            commands/slop-init.md
+            commands/slop-audit.md
+            commands/slop-fix.md
+            commands/slop-critique.md
+            commands/slop-teach.md
+            skills/anti-slop/SKILL.md
+            skills/anti-slop/references/onboarding.md
+            skills/anti-slop/references/typography.md
+            skills/review-site/SKILL.md
+            skills/review-article/SKILL.md
+            skills/review-external/SKILL.md
+            skills/review-case/SKILL.md
+            skills/reader-critic/SKILL.md
+          )
+          node bin/anti-slop-ru.mjs check --strict "${STRICT_FILES[@]}"
+      - name: Error-gate lint on reference guides
+        run: |
+          REF_FILES=(
+            skills/anti-slop/references/editing-clarity.md
+            skills/anti-slop/references/slop-and-calques.md
+            skills/review-site/references/landing-checklist.md
+            skills/review-case/references/case-audit-checklist.md
+          )
+          node bin/anti-slop-ru.mjs check "${REF_FILES[@]}"
+      - name: Pull Request changed-files gate and summary
+        if: github.event_name == 'pull_request'
+        run: |
+          if ! git rev-parse --verify "origin/${{ github.base_ref }}" >/dev/null 2>&1; then
+            git fetch origin "${{ github.base_ref }}"
+          fi
+          mapfile -t CHANGED < <(git diff --name-only --diff-filter=ACMRTUXB "origin/${{ github.base_ref }}...HEAD")
+          STRICT_CHANGED=()
+          REF_CHANGED=()
+          for path in "${CHANGED[@]}"; do
+            case "$path" in
+              examples/*|tests/*|evals/*)
+                ;;
+              skills/*/references/*.md)
+                REF_CHANGED+=("$path")
+                ;;
+              *.md|*.mdx|*.txt)
+                STRICT_CHANGED+=("$path")
+                ;;
+            esac
+          done
+          if [ "${#STRICT_CHANGED[@]}" -gt 0 ]; then
+            node bin/anti-slop-ru.mjs check --strict "${STRICT_CHANGED[@]}"
+          fi
+          if [ "${#REF_CHANGED[@]}" -gt 0 ]; then
+            node bin/anti-slop-ru.mjs check "${REF_CHANGED[@]}"
+          fi
+          {
+            echo "### PR hygiene summary"
+            echo ""
+            echo "- Privacy check: passed (\`npm run check:hygiene\`)"
+            echo "- Unit, oracle, and eval smoke checks: passed"
+            echo "- Changed files in PR (${#CHANGED[@]}):"
+            for path in "${CHANGED[@]}"; do
+              echo "  - \`$path\`"
+            done
+            echo ""
+            echo "Проверьте перед merge: примеры \`bad\`/\`good\` обезличены, а проектные правила не попали в публичное ядро."
+          } >> "$GITHUB_STEP_SUMMARY"

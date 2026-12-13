@@ -1,0 +1,10 @@
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+node_modules/
+*.tgz
+.DS_Store
+.env
+*.local.md
+.antislop/

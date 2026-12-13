@@ -1,0 +1,62 @@
+{
+  "name": "anti-slop-ru",
+  "version": "0.3.0",
+  "description": "CLI-линтер, автофикс типографики, подключение спеллчекеров и скиллы для вычитки готовых русских текстов после ИИ-агентов.",
+  "keywords": [
+    "russian",
+    "anti-slop",
+    "linter",
+    "review",
+    "typography",
+    "languagetool",
+    "yaspeller",
+    "vale",
+    "claude-code",
+    "codex",
+    "cursor"
+  ],
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.mjs"
+  },
+  "bin": {
+    "anti-slop-ru": "./bin/anti-slop-ru.mjs"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "lint": "node bin/anti-slop-ru.mjs check",
+    "doctor": "node bin/anti-slop-ru.mjs doctor",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "node --test tests/*.test.mjs",
+    "test:oracle": "node --test tests/oracle/*.test.mjs",
+    "eval:grade": "node evals/grade.mjs --smoke",
+    "eval:bench": "node evals/benchmark.mjs",
+    "check:hygiene": "node scripts/check-repo-hygiene.mjs",
+    "check:all": "npm test && npm run test:oracle && npm run eval:grade && npm run eval:bench && npm run check:hygiene"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.9.0"
+  },
+  "files": [
+    "bin/",
+    "src/",
+    "commands/",
+    "skills/",
+    ".claude-plugin/",
+    ".cursor-plugin/",
+    "hooks/hooks.json",
+    "hooks/README.md",
+    "rules/README.md",
+    "examples/",
+    "README.md",
+    "LICENSE"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/KaterinPavlova/anti-slop-ru.git"
+  }
+}

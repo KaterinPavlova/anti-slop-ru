@@ -1,0 +1,61 @@
+{
+  "profile": "article",
+  "packs": ["infostyle", "ai-tech"],
+  "yo": "mixed",
+  "semicolon": "ignore",
+  "lists": "sentences",
+  "ignore_quotes": true,
+  "ignore_inline_quotes": false,
+  "quote_tags": ["blockquote"],
+  "caps_max_words": 3,
+  "cluster_threshold": 3,
+  "integrations": {
+    "yaspeller": {
+      "enabled": false
+    },
+    "languagetool": {
+      "enabled": false,
+      "url": "http://localhost:8010/v2/check",
+      "language": "ru-RU"
+    },
+    "markdownlint": {
+      "enabled": false,
+      "avoidOverlap": true
+    },
+    "vale": {
+      "enabled": false
+    }
+  },
+  "ignore_words": [
+    "живой эфир",
+    "экосистема плагинов"
+  ],
+  "ignore_phrases": [
+    "внутренний справочник команды"
+  ],
+  "ignore_rules": [],
+  "error_rules": [
+    "slop-live-bundle",
+    "calque-silent-failure"
+  ],
+  "warn_rules": [],
+  "rules_severity": {
+    "bur-empty-adjectives": "WARN"
+  },
+  "ignore_paths": [
+    "drafts/**",
+    "archive/**/*.md"
+  ],
+  "custom_rules": [
+    {
+      "id": "custom-regular-basis",
+      "label": "на регулярной основе",
+      "severity": "WARN",
+      "profiles": ["article", "landing", "social", "docs", "strict"],
+      "pattern": "\\bна\\s+регулярн\\w*\\s+основ\\w*\\b",
+      "flags": ["IGNORECASE"],
+      "why": "Канцелярит вместо точной периодичности.",
+      "replace_with": "Укажите реальную частоту: раз в день, каждую пятницу, перед релизом."
+    }
+  ]
+}
