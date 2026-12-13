@@ -29,3 +29,8 @@
 - Предложить правило из правки или `git diff`: `python3 scripts/propose_rule.py --from-git <файл>`.
 - Проверка поста соцсети: `python3 scripts/check_slop.py --profile social --max-chars 500 --strict <файл>`.
 - Запуск всех тестов: `python3 -m unittest discover -s tests -v && node --test tests/test_check_slop_mjs.mjs`.
+
+## Вклад и пул-реквесты
+
+- Проектные запреты, клиентские кейсы, закрытые черновики и внутренние пути не попадают в этот репозиторий: специфику проекта храните в локальном `.antislop.json`, а примеры `bad`/`good` и тесты переписывайте синтетически.
+- Изменения в `main` вносите через ветку и PR: перед пушем прогоняйте `python3 scripts/check_private.py` и оба набора тестов.

@@ -11,6 +11,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
@@ -25,5 +27,71 @@ jobs:
         run: python3 scripts/check_private.py
       - name: Strict self-lint
         run: |
-          python3 scripts/check_slop.py --strict --packs all README.md AGENTS.md hooks/README.md rules/README.md skills/anti-slop/SKILL.md skills/anti-slop/references/onboarding.md skills/human-voice/SKILL.md skills/product-copy/SKILL.md skills/reader-critic/SKILL.md
-          node scripts/check_slop.mjs --strict --packs all README.md AGENTS.md hooks/README.md rules/README.md skills/anti-slop/SKILL.md skills/anti-slop/references/onboarding.md skills/human-voice/SKILL.md skills/product-copy/SKILL.md skills/reader-critic/SKILL.md
+          STRICT_FILES=(
+            README.md
+            AGENTS.md
+            hooks/README.md
+            rules/README.md
+            .github/pull_request_template.md
+            skills/anti-slop/SKILL.md
+            skills/anti-slop/references/onboarding.md
+            skills/anti-slop/references/typography.md
+            skills/human-voice/SKILL.md
+            skills/product-copy/SKILL.md
+            skills/reader-critic/SKILL.md
+          )
+          python3 scripts/check_slop.py --strict --packs all "${STRICT_FILES[@]}"
+          node scripts/check_slop.mjs --strict --packs all "${STRICT_FILES[@]}"
+      - name: Error-gate lint on reference guides
+        run: |
+          REF_FILES=(
+            skills/anti-slop/references/editing-clarity.md
+            skills/anti-slop/references/slop-and-calques.md
+            skills/human-voice/references/social-and-blogs.md
+            skills/human-voice/references/voice-calibration.md
+            skills/product-copy/references/case-study-guide.md
+            skills/product-copy/references/landing-principles.md
+          )
+          python3 scripts/check_slop.py --packs all "${REF_FILES[@]}"
+          node scripts/check_slop.mjs --packs all "${REF_FILES[@]}"
+      - name: Pull Request changed-files gate and summary
+        if: github.event_name == 'pull_request'
+        run: |
+          if ! git rev-parse --verify "origin/${{ github.base_ref }}" >/dev/null 2>&1; then
+            git fetch origin "${{ github.base_ref }}"
+          fi
+          mapfile -t CHANGED < <(git diff --name-only --diff-filter=ACMRTUXB "origin/${{ github.base_ref }}...HEAD")
+          STRICT_CHANGED=()
+          REF_CHANGED=()
+          for path in "${CHANGED[@]}"; do
+            case "$path" in
+              examples/*)
+                ;;
+              skills/*/references/*.md)
+                REF_CHANGED+=("$path")
+                ;;
+              *.md|*.mdx|*.txt)
+                STRICT_CHANGED+=("$path")
+                ;;
+            esac
+          done
+          if [ "${#STRICT_CHANGED[@]}" -gt 0 ]; then
+            python3 scripts/check_slop.py --strict --packs all "${STRICT_CHANGED[@]}"
+            node scripts/check_slop.mjs --strict --packs all "${STRICT_CHANGED[@]}"
+          fi
+          if [ "${#REF_CHANGED[@]}" -gt 0 ]; then
+            python3 scripts/check_slop.py --packs all "${REF_CHANGED[@]}"
+            node scripts/check_slop.mjs --packs all "${REF_CHANGED[@]}"
+          fi
+          {
+            echo "### PR hygiene summary"
+            echo ""
+            echo "- Privacy check: passed (\`scripts/check_private.py\`)"
+            echo "- Repo hygiene and unit tests: passed"
+            echo "- Changed files in PR (${#CHANGED[@]}):"
+            for path in "${CHANGED[@]}"; do
+              echo "  - \`$path\`"
+            done
+            echo ""
+            echo "Проверьте перед merge: примеры \`bad\`/\`good\` обезличены, а проектные правила не попали в публичное ядро."
+          } >> "$GITHUB_STEP_SUMMARY"
