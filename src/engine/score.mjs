@@ -49,7 +49,7 @@ export function computeSlopScore(findings, wordCount = 100) {
   const densityPer100 = (points / normWords) * 100;
   const value = points === 0 ? 0 : Math.min(100, Math.max(1, Math.round(densityPer100 * 3.2)));
 
-  let band = "нет сигналов";
+  let band = "механика чиста, смысл не проверен";
   if (value > 60) band = "сильный слоп";
   else if (value > 35) band = "заметный слоп";
   else if (value > 15) band = "легкий слоп";

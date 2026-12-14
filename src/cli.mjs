@@ -5,6 +5,7 @@ import path from "node:path";
 
 import {
   ConfigError,
+  DEFAULT_CLI_PACKS,
   PROFILES,
   SKIP_DIRS,
   SUPPORTED_EXTS,
@@ -14,6 +15,7 @@ import {
 } from "./config/schema.mjs";
 import { checkText } from "./engine/checkers.mjs";
 import { fixTypography } from "./engine/fix.mjs";
+import { buildHandoff } from "./engine/handoff.mjs";
 import { initConfigFromCorpus } from "./engine/init.mjs";
 import { proposeRule, teachFromGit } from "./engine/propose.mjs";
 import { DEFAULT_RULES_DIR, compileRuleItems, discoverPacks, loadRules } from "./engine/regex.mjs";
@@ -169,7 +171,7 @@ function printMainHelp() {
     "Опции check:",
     "  --profile <article|landing|social|docs|strict>        Профиль проверки (по умолчанию: article)",
     "  --config <путь>                                       Явный путь к .antislop.json",
-    "  --packs <infostyle,marketing,taste,ai-tech|all>       Дополнительные наборы правил",
+    `  --packs <infostyle,marketing,taste,ai-tech|core|all> Наборы правил (по умолчанию: ${DEFAULT_CLI_PACKS.join(",")})`,
     "  --categories <список>                                 Фильтр категорий",
     "  --ignore-rule <id>                                    Исключить правило",
     "  --ignore-word <фраза> / --ignore-phrase <фраза>       Исключить слово или фразу",
@@ -192,6 +194,7 @@ function printMainHelp() {
     "  --languagetool <url> / --spellcheck <tool> / --vale   Точечный запуск внешнего коннектора",
     "  --cluster-threshold <N> / --cluster-strict            Повышать WARN до ERROR в плотных абзацах",
     "  --series                                              Искать повторяющиеся зачины/финалы в серии файлов",
+    "  --handoff / --no-handoff                              Показать/скрыть блок координат риска для модели",
     "  --strict                                              Код выхода 1 даже на WARN",
     "  --explain                                             Показывать причину и замену",
     "  --format <text|json|sarif|github|score>               Формат отчета",
@@ -279,6 +282,8 @@ function parseCheckCli(argv) {
       args.clusterThreshold = parsed;
     } else if (flag === "--cluster-strict") { noInline(); args.clusterStrict = true; }
     else if (flag === "--series") { noInline(); args.series = true; }
+    else if (flag === "--handoff") { noInline(); args.handoff = true; }
+    else if (flag === "--no-handoff") { noInline(); args.noHandoff = true; }
     else if (flag === "--strict") { noInline(); args.strict = true; }
     else if (flag === "--explain") { noInline(); args.explain = true; }
     else if (flag === "--format") {
@@ -429,12 +434,25 @@ async function runCheck(argv) {
   const allFindings = [];
   const usedProfiles = [];
   const seriesInputs = [];
+  const handoffInputs = [];
+  const activePackNames = new Set();
+  const activeRuleIds = new Set();
   let seriesCommentSep = null;
   let totalWords = 0;
   let hasBlockingWarn = false;
   const fixedFiles = [];
   let lastIntegrations = {};
   let primaryDir = process.cwd();
+
+  const recordCoverage = (rules, settings) => {
+    for (const r of rules) {
+      if (settings.ignoreRules.has(r.id) || settings.severityOverrides[r.id] === "OFF") continue;
+      if (!r.profiles.includes(settings.profile)) continue;
+      if (cats && !cats.has(r.category)) continue;
+      activeRuleIds.add(r.id);
+      activePackNames.add(r.pack || "core");
+    }
+  };
 
   if (args.paths.length === 1 && args.paths[0] === "-") {
     const [cfgData] = getConfig(process.cwd());
@@ -443,6 +461,7 @@ async function runCheck(argv) {
     lastIntegrations = effInt;
     usedProfiles.push(settings.profile);
     const rules = getRules(cfgData, settings.packs);
+    recordCoverage(rules, settings);
     let content = fs.readFileSync(0, "utf8");
     if (doFix) {
       const fx = fixTypography(content, {
@@ -472,6 +491,7 @@ async function runCheck(argv) {
       if (fx.changed) fixedFiles.push({ path: "<stdin>", changed: true, changes: fx.changes });
     }
     totalWords += countApproxWords(content);
+    handoffInputs.push({ path: "<stdin>", text: content });
     const fileFindings = checkText(content, settingsToCheckOpts("<stdin>", rules, settings, cats));
     const extFindings = await runIntegrationsAsync({ text: content, displayPath: "<stdin>", integrations: effInt });
     const combined = [...fileFindings, ...extFindings];
@@ -505,6 +525,7 @@ async function runCheck(argv) {
       usedProfiles.push(settings.profile);
       if (settings.commentSeparator && !seriesCommentSep) seriesCommentSep = settings.commentSeparator;
       const rules = getRules(cfgData, settings.packs);
+      recordCoverage(rules, settings);
       let content = target.readContent();
 
       if (doFix && !args.gitStaged) {
@@ -527,6 +548,7 @@ async function runCheck(argv) {
       }
 
       totalWords += countApproxWords(content);
+      handoffInputs.push({ path: target.displayPath, text: content });
       if (args.series) seriesInputs.push({ path: target.displayPath, text: content });
       const fileFindings = checkText(content, settingsToCheckOpts(target.displayPath, rules, settings, cats));
       const extFindings = args.gitStaged
@@ -551,6 +573,31 @@ async function runCheck(argv) {
   const uniqueProfiles = new Set(usedProfiles);
   const summaryProfile = args.profile || (uniqueProfiles.size === 1 ? usedProfiles[0] : (uniqueProfiles.size > 1 ? "mixed" : "article"));
 
+  const coverage = {
+    rules: activeRuleIds.size,
+    packs: [...activePackNames],
+    ...(cats ? { categories: [...cats] } : {}),
+    mode: "mechanics_only",
+  };
+  const handoff = args.noHandoff
+    ? null
+    : buildHandoff(handoffInputs, {
+        profile: summaryProfile,
+        series: seriesReport,
+        commentSeparator: seriesCommentSep,
+      });
+  const hs = handoff?.hotspots;
+  const hasAnyHotspot = Boolean(
+    hs &&
+      (hs.long_sentences_count ||
+        hs.tables_count ||
+        hs.fact_lines_count ||
+        hs.shape_alerts_count ||
+        hs.tautologies_count ||
+        hs.series_repeats),
+  );
+  const showHandoffText = Boolean(handoff) && (Boolean(args.handoff) || totalWords >= 15 || hasAnyHotspot);
+
   const recommendations = [];
 
   if (doFix && args.format === "text" && fixedFiles.length) {
@@ -569,6 +616,9 @@ async function runCheck(argv) {
     errors,
     warnings,
     score,
+    coverage,
+    handoff,
+    showHandoffText,
     explain: Boolean(args.explain),
     series: seriesReport,
     recommendations,
