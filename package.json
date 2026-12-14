@@ -34,8 +34,9 @@
     "test:oracle": "node --test tests/oracle/*.test.mjs",
     "eval:grade": "node evals/grade.mjs --smoke",
     "eval:bench": "node evals/benchmark.mjs",
+    "eval:corpus": "node evals/corpus-eval.mjs",
     "check:hygiene": "node scripts/check-repo-hygiene.mjs",
-    "check:all": "npm test && npm run test:oracle && npm run eval:grade && npm run eval:bench && npm run check:hygiene"
+    "check:all": "npm test && npm run test:oracle && npm run eval:grade && npm run eval:bench && npm run eval:corpus && npm run check:hygiene"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

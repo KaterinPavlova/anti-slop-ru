@@ -147,7 +147,7 @@ test("CLI skips tool directories and preserves parity on emoji count, quotes, MD
     "- `--force`",
     "- Запустите скрипт для полной проверки каталога без записи",
   ].join("\n");
-  const resDocs = checkText(md, { path: "guide.md", rules, profile: "docs", ignoreQuotes: true, ignoreWords: ["импорт"] });
+  const resDocs = checkText(md, { path: "guide.md", rules, profile: "docs", listsMode: "sentences", ignoreQuotes: true, ignoreWords: ["импорт"] });
   assert.ok(!resDocs.some((f) => f.line === 1));
   const docsPeriodFindings = resDocs.filter((f) => f.rule_id === "typo-list-period");
   assert.deepEqual(docsPeriodFindings.map((f) => f.line), [8]);
@@ -305,6 +305,33 @@ test("Eliminates all 16 Russian editorial false positives while catching true sl
     profile: "article",
   });
   assert.ok(trueSlop.some((f) => f.rule_id === "slop-nominal-fragments"));
+
+  const newPatternsBad = [
+    ["### Что изменилось на выходе", "slop-generic-heading"],
+    ["## Что получилось в итоге", "slop-generic-heading"],
+    ["На выходе получили единый шаблон.", "slop-intro-glue"],
+    ["Мы выровняли работу команды и общие ожидания.", "calque-align-process"],
+    ["Задача этапа — выровнять стиль и структуру документов в отделах.", "calque-align-process"],
+    ["После смены редактора началось выравнивание внутренних процессов.", "calque-align-process"],
+  ];
+  for (const [sample, expectedId] of newPatternsBad) {
+    const res = checkText(sample, { path: "bad.md", rules: allRules, profile: "article" });
+    assert.ok(res.some((f) => f.rule_id === expectedId), `Expected ${expectedId} for "${sample}", got ${JSON.stringify(res)}`);
+  }
+
+  const newPatternsClean = [
+    "## Что изменилось после смены парсера",
+    "## Результаты работы новой очереди",
+    "На выходе скрипта появляется JSON, а на входе — массив строк.",
+    "На входе подаем Markdown, на выходе получаем HTML.",
+    "Редактор помог выровнять ширину колонок и длину строк в карточке.",
+    "Выровняли таблицы, а работу отложили до утра.",
+    "Нагрузка выровнялась между тремя узлами.",
+  ];
+  for (const sample of newPatternsClean) {
+    const res = checkText(sample, { path: "clean2.md", rules: allRules, profile: "article" });
+    assert.deepEqual(res, [], `Unexpected finding on "${sample}": ${JSON.stringify(res)}`);
+  }
 });
 
 test("Fixes HTML multiline comments, footnotes, double backticks, cross-quote JSX, TS types, --yo require, and --fix", () => {
@@ -323,6 +350,7 @@ test("Fixes HTML multiline comments, footnotes, double backticks, cross-quote JS
       path: "stars.md",
       rules: allRules,
       profile: "article",
+      checkMdStars: true,
     }),
     [],
   );

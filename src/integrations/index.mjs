@@ -39,7 +39,7 @@ export const CONNECTOR_CATALOG = {
   markdownlint: {
     id: "markdownlint",
     title: "markdownlint (структура Markdown)",
-    covers: "Жёсткий линт синтаксиса Markdown и заголовков без конфликта с anti-slop-ru",
+    covers: "Жёсткий линт синтаксиса Markdown и заголовков в одном отчёте",
     installHint: "npm i -g markdownlint-cli2  # или npx markdownlint-cli",
     checkCmd: ["markdownlint", ["--version"]],
   },
@@ -106,7 +106,7 @@ export function recommendConnectors({ projectDir = process.cwd(), findings = [],
     recs.push({
       id: "markdownlint",
       title: CONNECTOR_CATALOG.markdownlint.title,
-      reason: "В проекте найден конфиг markdownlint — подключите его модулем, и anti-slop-ru автоматически отключит дублирующие md-проверки.",
+      reason: "В проекте найден конфиг markdownlint — подключите его модулем, чтобы собирать замечания разметки и стиля в одном отчёте.",
       command: "npx anti-slop-ru connect markdownlint --apply",
     });
   }
@@ -261,7 +261,10 @@ function extractCleanProseWithLineMap(rawText) {
   const findMappedLine = buildLineOffsetIndex(joined);
   return {
     text: joined,
+    mappedLines,
+    lineNumbers,
     offsetToLine: (offset) => lineNumbers[Math.max(0, findMappedLine(offset) - 1)] || 1,
+    rowToLine: (row) => lineNumbers[Math.max(0, (Number(row) || 1) - 1)] || 1,
   };
 }
 
@@ -303,7 +306,7 @@ async function runLanguageTool(text, filePath, cfg) {
 }
 
 function runYaspeller(text, filePath) {
-  const { text: cleanProse } = extractCleanProseWithLineMap(text);
+  const { text: cleanProse, rowToLine } = extractCleanProseWithLineMap(text);
   if (!cleanProse.trim()) return [];
   const res = spawnSync("yaspeller", ["--format", "json", "--stdin"], {
     input: cleanProse,
@@ -318,7 +321,7 @@ function runYaspeller(text, filePath) {
       const suggestions = Array.isArray(item.s) ? item.s.slice(0, 3).join(", ") : "";
       return {
         path: filePath,
-        line: Math.max(1, Number(item.row) || 1),
+        line: rowToLine(item.row),
         level: "WARN",
         rule_id: "spell-yaspeller",
         message: `[yaspeller] возможная опечатка: «${item.word}»`,
@@ -333,7 +336,7 @@ function runYaspeller(text, filePath) {
 }
 
 function runHunspell(text, filePath, cfg) {
-  const { text: cleanProse } = extractCleanProseWithLineMap(text);
+  const { text: cleanProse, mappedLines, lineNumbers } = extractCleanProseWithLineMap(text);
   if (!cleanProse.trim()) return [];
   const dict = cfg.dict || "ru_RU,en_US";
   const res = spawnSync("hunspell", ["-d", dict, "-l"], {
@@ -343,12 +346,13 @@ function runHunspell(text, filePath, cfg) {
   });
   if (res.error) return [];
   const misspelled = [...new Set((res.stdout || "").split(/\r?\n/).map((s) => s.trim()).filter(Boolean))].slice(0, 20);
-  const rawLines = text.split(/\r?\n/);
   return misspelled.map((word) => {
-    const idx = rawLines.findIndex((ln) => ln.includes(word));
+    const escaped = word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const wordRx = new RegExp(`(?<![A-Za-zА-Яа-яЁё0-9_])${escaped}(?![A-Za-zА-Яа-яЁё0-9_])`);
+    const mappedIdx = mappedLines.findIndex((ln) => wordRx.test(ln));
     return {
       path: filePath,
-      line: idx >= 0 ? idx + 1 : 1,
+      line: mappedIdx >= 0 ? lineNumbers[mappedIdx] : 1,
       level: "WARN",
       rule_id: "spell-hunspell",
       message: `[hunspell] неизвестное слово или опечатка: «${word}»`,

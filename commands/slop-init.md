@@ -17,5 +17,5 @@ argument-hint: "[путь_к_эталонам]"
 3. Собери стартовый `.antislop.json` из корпуса:
    `npx anti-slop-ru init --from <путь_к_эталонам> --profile <профиль> --write`.
 4. Прогони `npx anti-slop-ru check --packs all --format json <путь>` и подключи нужные опциональные пакеты или исключения (`ignore_words`, `ignore_rules`, `ignore_quotes`, `yo`).
-5. Проверь доступные бесплатные модули (`npx anti-slop-ru connect --list`). Если `doctor` или `check` рекомендуют `yaspeller`, `languagetool`, `hunspell`, `vale` или `markdownlint` — предложи пользователю подключить их одной командой (`npx anti-slop-ru connect <tool>`).
+5. Проверь доступные бесплатные модули (`npx anti-slop-ru connect --list`). Если `doctor` рекомендует `yaspeller`, `languagetool`, `hunspell`, `vale` или `markdownlint` — предложи пользователю подключить их одной командой (`npx anti-slop-ru connect <tool>`).
 6. Проверь готовые настройки повторным `check` + `doctor`.

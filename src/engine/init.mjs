@@ -4,12 +4,10 @@ import path from "node:path";
 
 import { ConfigError, PROFILES, SKIP_DIRS, SUPPORTED_EXTS } from "../config/schema.mjs";
 import { parseFrontmatterWithLists } from "../extractors/frontmatter.mjs";
-import { checkText } from "./checkers.mjs";
+import { LINK_URL_ONLY_RX, MD_IMAGE_RX } from "../extractors/markdown.mjs";
+import { UNAMBIGUOUS_E_FOR_YO_RX, YO_PROPER_NOUN_RX, YO_SURNAME_RX, YO_WORD_RX, checkText } from "./checkers.mjs";
 import { DEFAULT_RULES_DIR, loadRules } from "./regex.mjs";
 import { analyzeText } from "./shape.mjs";
-
-const YO_ANY_RX = /[А-Яа-яЁё]*[ёЁ][А-Яа-яЁё]*/g;
-const UNAMBIGUOUS_E_RX = /\b(?:еще|причем|вперед|придется|найдется|живет|отчет|объем|трех|четырех)\b/gi;
 
 function collectDocs(inputPath) {
   const resolved = path.resolve(inputPath);
@@ -42,7 +40,8 @@ export function initConfigFromCorpus({ corpusPath, profile = "article", outPath 
 
   let yoCount = 0;
   let eCount = 0;
-  let semiCount = 0;
+  let doubleDashCount = 0;
+  let emDashCount = 0;
   let hasQuotes = false;
   let listPeriods = 0;
   let listNoPeriods = 0;
@@ -61,15 +60,18 @@ export function initConfigFromCorpus({ corpusPath, profile = "article", outPath 
     const rawLines = raw.replace(/^\ufeff/, "").split(/\r\n|\r|\n/);
     const [, bodyStart] = parseFrontmatterWithLists(rawLines);
     const bodyText = rawLines.slice(bodyStart).join("\n");
-    const noCode = bodyText.replace(/```[\s\S]*?```/g, " ").replace(/`[^`\n]+`/g, " ");
-    yoCount += (noCode.match(YO_ANY_RX) || []).length;
-    eCount += (noCode.match(UNAMBIGUOUS_E_RX) || []).length;
-    semiCount += (noCode.match(/;/g) || []).length;
+    const noCode = bodyText.replace(/```[\s\S]*?```/g, " ").replace(/`[^`\n]+`/g, " ").replace(/https?:\/\/\S+/g, " ");
+    for (const yw of noCode.match(YO_WORD_RX) || []) {
+      if (!YO_PROPER_NOUN_RX.test(yw) && !YO_SURNAME_RX.test(yw)) yoCount++;
+    }
+    eCount += (noCode.match(UNAMBIGUOUS_E_FOR_YO_RX) || []).length;
+    doubleDashCount += (noCode.match(/\S[ \t]+--[ \t]+\S/g) || []).length;
+    emDashCount += (noCode.match(/\S[ \t]+—[ \t]+\S/g) || []).length;
     if (/^\s*>/m.test(noCode)) hasQuotes = true;
 
     for (const line of noCode.split(/\r?\n/)) {
       if (/^\s*(?:[-*+]|\d+\.)\s+/.test(line)) {
-        const trim = line.trimEnd();
+        const trim = line.replace(MD_IMAGE_RX, "").replace(LINK_URL_ONLY_RX, "]").trimEnd();
         if (/[.:?!]$/.test(trim)) listPeriods++;
         else listNoPeriods++;
       }
@@ -96,7 +98,7 @@ export function initConfigFromCorpus({ corpusPath, profile = "article", outPath 
   else if (yoCount > 0 && eCount === 0) detectedYo = "require";
   else if (profile === "social" && yoCount === 0 && eCount === 0) detectedYo = "ignore";
 
-  const detectedSemi = semiCount > 0 ? "ignore" : (profile === "social" ? "ignore" : "warn");
+  const detectedSemi = PROFILES[profile].semicolon;
   let detectedLists = PROFILES[profile].lists;
   if (listPeriods === 0 && listNoPeriods >= 3) detectedLists = "no-period";
   else if (listNoPeriods === 0 && listPeriods >= 3) detectedLists = "sentences";
@@ -130,6 +132,7 @@ export function initConfigFromCorpus({ corpusPath, profile = "article", outPath 
     yo: detectedYo,
     semicolon: detectedSemi,
     lists: detectedLists,
+    ...(doubleDashCount >= 3 && emDashCount === 0 ? { keep_double_dash: true } : {}),
     ignore_quotes: hasQuotes,
     ignore_words: [...new Set(suggestedIgnoreWords)].sort(),
     ignore_rules: [...new Set(suggestedIgnoreRules)].sort(),
@@ -152,7 +155,6 @@ export function initConfigFromCorpus({ corpusPath, profile = "article", outPath 
     telemetry: {
       yo_words: yoCount,
       unambiguous_e_words: eCount,
-      semicolons: semiCount,
       list_items_with_period: listPeriods,
       list_items_without_period: listNoPeriods,
       avg_sentence_words: avgMeanWords,

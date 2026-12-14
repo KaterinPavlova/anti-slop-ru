@@ -26,7 +26,7 @@
    npx anti-slop-ru init --from <путь_к_эталонам> --profile <профиль> --write
    ```
    Команда сама снимет частоту «ё», `;`, формат списков и цитат (не считая YAML frontmatter) и запишет `.antislop.json`.
-3. Подбери дополнительные наборы (`infostyle`, `marketing`, `taste`, `ai-tech`) через контрольный прогон:
+3. Подбери дополнительные наборы (`grammar`, `infostyle`, `marketing`, `taste`, `ai-tech`) через контрольный прогон:
    ```bash
    npx anti-slop-ru check --packs all --format json <путь_к_эталонам>
    ```
@@ -40,7 +40,7 @@
 npx anti-slop-ru connect --list
 ```
 
-Если команда или `doctor` рекомендуют подключить внешний модуль (и пользователь согласился):
+Если `doctor` рекомендует подключить внешний модуль (и пользователь согласился):
 
 ```bash
 npx anti-slop-ru connect <yaspeller|languagetool|hunspell|vale|markdownlint>

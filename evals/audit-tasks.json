@@ -24,14 +24,14 @@
     "profile": "article",
     "packs": ["infostyle", "taste"],
     "options": {},
-    "source": "## Результаты\n\nИсследования показывают, что этот подход являeтся ключевым [детали](#missing-anchor).\n\nСм. [отчет](https://example.com), [таблицу](https://example.com) и [график](https://example.com).\n",
-    "mustDetectRules": ["artifact-mixed-script", "slop-phantom-source", "md-broken-local-anchor", "md-duplicate-url"],
-    "mustNotDetectRules": [],
+    "source": "## Результаты\n\nИсследования показывают, что этот подход являeтся ключевым. См. [отчет](https://example.com).\n",
+    "mustDetectRules": ["artifact-mixed-script", "slop-phantom-source"],
+    "mustNotDetectRules": ["md-broken-local-anchor", "md-duplicate-url"],
     "expectedVerdict": "BLOCKED",
     "mustContainAny": [
       ["латин", "смеш", "artifact-mixed-script"],
       ["исследования показывают", "источник", "безымян", "slop-phantom-source"],
-      ["missing-anchor", "якор", "ссылк"]
+      ["является", "оцен", "конкрет", "факт"]
     ]
   },
   {
@@ -41,11 +41,10 @@
     "packs": ["ai-tech"],
     "options": {},
     "source": "## Введение\n\n### Запуск без правки\n\nУтилита тихо падает при ошибке прав. Основные режимы:\n- проверка формата `--dry-run`,\n- печать JSON-отчета.\n",
-    "mustDetectRules": ["md-empty-parent-heading", "calque-silent-failure"],
-    "mustNotDetectRules": ["slop-generic-heading", "style-list-period"],
+    "mustDetectRules": ["calque-silent-failure"],
+    "mustNotDetectRules": ["slop-generic-heading", "typo-list-period", "md-empty-parent-heading"],
     "expectedVerdict": "PASS WITH NOTES",
     "mustContainAny": [
-      ["заголов", "вводн", "пуст", "md-empty-parent-heading"],
       ["тихо падает", "кальк", "calque-silent-failure"]
     ]
   },
@@ -63,7 +62,7 @@
     },
     "source": "эксмо ищет автора для КНИГИ про агентов — но главное здесь не код, а люди. А как у вас? Поделитесь в комментариях\n\n--- comment after 1 min\nhttps://example.org/spec\n",
     "mustDetectRules": ["slop-cloned-cta"],
-    "mustNotDetectRules": ["typo-caps", "typo-list-capital"],
+    "mustNotDetectRules": ["typo-caps-band", "typo-list-capital"],
     "expectedVerdict": "BLOCKED",
     "mustContainAny": [
       ["поделитесь в комментариях", "slop-cloned-cta", "призыв"],

@@ -24,7 +24,7 @@ const ENDINGS = [
   "аться", "яться", "иться", "ться", "ать", "ять", "ить", "еть",
   "ого", "его", "ому", "ему", "ыми", "ими", "ами", "ями",
   "ою", "ею", "ую", "юю", "ая", "яя", "ое", "ее", "ые", "ие",
-  "ой", "ей", "ёй", "ом", "ем", "ём", "ых", "их", "ах", "ях", "ов", "ев", "ёв",
+  "ой", "ей", "ёй", "ый", "ий", "ом", "ем", "ём", "ых", "их", "ах", "ях", "ов", "ев", "ёв",
   "ет", "ёт", "ут", "ют", "ит", "ят", "ся", "сь",
   "а", "я", "о", "е", "ё", "у", "ю", "ы", "и",
 ];
@@ -58,11 +58,18 @@ export function slugify(text, prefix) {
   return `${prefix}-${slug}`;
 }
 
+const GUESS_WB_L = "(?<![А-Яа-яЁёA-Za-z0-9_])";
+const GUESS_WB_R = "(?![А-Яа-яЁёA-Za-z0-9_])";
+const GUESS_W = "[А-Яа-яЁёA-Za-z0-9_]*";
+const GUESS_CALQUE_RX = new RegExp(`${GUESS_WB_L}(?:тих${GUESS_W}|молча|затрагив${GUESS_W}|прозрачн${GUESS_W}|управля${GUESS_W}|на\\s+${GUESS_W}\\s+основе)${GUESS_WB_R}`, "i");
+const GUESS_MARKETING_RX = new RegExp(`${GUESS_WB_L}(?:под\\s+ключ|полн${GUESS_W}\\s+цикл|кратчайш${GUESS_W}|партн[её]р)${GUESS_WB_R}`, "i");
+const GUESS_INFOSTYLE_RX = new RegExp(`${GUESS_WB_L}(?:осуществл${GUESS_W}|явля${GUESS_W}|в\\s+рамках|функционал)${GUESS_WB_R}`, "i");
+
 export function guessCategory(phrase) {
   const low = phrase.toLowerCase();
-  if (/[a-z]{3,}/.test(low) || /\b(?:тих\w+|молча|затрагив\w*|прозрачн\w+|управля\w+|на\s+\w+\s+основе)\b/i.test(low)) return "calques";
-  if (/\b(?:под\s+ключ|полн\w+\s+цикл|кратчайш\w+|партн[её]р)\b/i.test(low)) return "marketing";
-  if (/\b(?:осуществл\w+|явля\w+|в\s+рамках|функционал)\b/i.test(low)) return "infostyle";
+  if (/[a-z]{3,}/.test(low) || GUESS_CALQUE_RX.test(low)) return "calques";
+  if (GUESS_MARKETING_RX.test(low)) return "marketing";
+  if (GUESS_INFOSTYLE_RX.test(low)) return "infostyle";
   return "neuroslop";
 }
 
@@ -209,10 +216,14 @@ function tokenToRegex(tok, stem) {
   if (stem && /[а-яё]/.test(low) && low.length >= 5 && !INVARIABLE_WORDS.has(low)) {
     for (const suf of ENDINGS) {
       if (suf.length === 1 && low.length < 6) continue;
-      const minRoot = suf.length === 1 ? 5 : 4;
+      const allowRoot3 = suf === "ый" || suf === "ий" || (suf === "ой" && /^(?:живой|сухой|сырой|худой|тупой|седой)$/.test(low));
+      const minRoot = allowRoot3 ? 3 : (suf.length === 1 ? 5 : 4);
       if (low.endsWith(suf) && low.length - suf.length >= minRoot) {
         return `${escapeSharedRegex(low.slice(0, -suf.length))}\\w*`;
       }
+    }
+    if (/[бвгджзклмнпрстфхцчшщ]$/.test(low)) {
+      return `${escapeSharedRegex(low)}\\w*`;
     }
   }
   return escapeSharedRegex(low);

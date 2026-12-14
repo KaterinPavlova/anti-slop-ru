@@ -17,6 +17,7 @@ test("hook post-write blocks on apply_patch and cluster threshold errors without
   try {
     const ancestorBuild = path.join(tmp, "build", "workspace");
     fs.mkdirSync(path.join(ancestorBuild, ".git"), { recursive: true });
+    fs.writeFileSync(path.join(ancestorBuild, ".antislop.json"), JSON.stringify({ lists: "sentences" }), "utf8");
     const post = path.join(ancestorBuild, "post.md");
     fs.writeFileSync(post, "- строчная без точки\n", "utf8");
 
@@ -40,7 +41,7 @@ test("hook post-write blocks on apply_patch and cluster threshold errors without
 
     fs.writeFileSync(path.join(ancestorBuild, ".antislop.json"), JSON.stringify({ cluster_threshold: 3 }), "utf8");
     const dense = path.join(ancestorBuild, "dense.md");
-    fs.writeFileSync(dense, "На практике в течении месяца команды используют [Скриншот] в отчетах.\n", "utf8");
+    fs.writeFileSync(dense, "На практике эта живая связка сервисов в такой схеме ломается [Скриншот].\n", "utf8");
     const denseRes = spawnSync(process.execPath, [CLI, "hook", "post-write"], {
       input: JSON.stringify({ cwd: ancestorBuild, tool_input: { file_path: dense } }),
       encoding: "utf8",
