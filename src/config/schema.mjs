@@ -42,6 +42,9 @@ export const SUPPORTED_EXTS = new Set([
 
 export const CODE_EXTS = new Set([".tsx", ".jsx", ".ts", ".mts", ".cts", ".js", ".mjs", ".cjs"]);
 
+/** Наборы правил антислопа, подключаемые в CLI/хуках по умолчанию (без grammar). */
+export const DEFAULT_CLI_PACKS = ["infostyle", "marketing", "taste", "ai-tech"];
+
 /** Встроенные универсальные профили проверки текста. */
 export const PROFILES = {
   article: { yo: "mixed", semicolon: "ignore", lists: "ignore", stars: false, plainText: false, strictExit: false },
@@ -456,7 +459,7 @@ export function parseConfigSettings(cfgData, args = {}, cliIgnoreRules = new Set
     maxChars = cfgData.max_chars;
   }
 
-  let effPacks = null;
+  let effPacks = new Set(DEFAULT_CLI_PACKS);
   if (cliPacks !== null) effPacks = new Set(cliPacks);
   else if (cfgData.packs !== undefined && cfgData.packs !== null) {
     if (!Array.isArray(cfgData.packs)) {

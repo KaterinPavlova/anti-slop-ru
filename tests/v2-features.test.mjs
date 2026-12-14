@@ -604,7 +604,7 @@ test("score separates technical defects from slop, --categories filters built-in
   assert.equal(catJson.warnings, 0);
   assert.equal(catJson.score.value, 0);
 
-  // 2. Mixed-script typo in full check exits 1 with ERROR, but keeps slop-score at 0/100 (нет сигналов)
+  // 2. Mixed-script typo in full check exits 1 with ERROR, keeps slop value 0, and never claims «0/100 (нет сигналов)»
   const fullArt = spawnSync(process.execPath, [BIN, "check", "--format", "text", "-"], {
     input: "Экспoрт\n",
     encoding: "utf8",
@@ -612,7 +612,9 @@ test("score separates technical defects from slop, --categories filters built-in
   assert.equal(fullArt.status, 1);
   assert.match(fullArt.stdout, /artifact-mixed-script/);
   assert.match(fullArt.stdout, /Мест для проверки: 1 \(артефакты: 1\)/);
-  assert.match(fullArt.stdout, /slop-score 0\/100 \(нет сигналов\)/);
+  assert.match(fullArt.stdout, /механика слопа: 0 совпадений/);
+  assert.match(fullArt.stdout, /смысл и факты не проверены/);
+  assert.equal(fullArt.stdout.includes("0/100 (нет сигналов)"), false);
 
   // 3. Single slop WARN in a short line never prints «чисто»
   const oneWarn = spawnSync(process.execPath, [BIN, "check", "--format", "score", "-"], {
@@ -676,4 +678,92 @@ test("score separates technical defects from slop, --categories filters built-in
   assert.ok(
     checkText(mdxExport, { path: "card.mdx", profile: "landing", rules: CORE_RULES }).some((f) => f.rule_id === "slop-empty-buzzwords"),
   );
+});
+
+test("default CLI runs full slop packs, emits two-stage model handoff hotspots, and avoids data-URI / mid-sentence punctuation FPs", () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "antislop-handoff-"));
+  try {
+    // 1. Default check includes taste & marketing without --packs; --packs core restricts to core only
+    const tasteFile = path.join(tmp, "taste.md");
+    fs.writeFileSync(tasteFile, "Под капотом у модуля лежит очередь, но это экономит время и бюджет.\n", "utf8");
+    const defRes = spawnSync(process.execPath, [BIN, "check", "--format", "json", tasteFile], { encoding: "utf8" });
+    assert.equal(defRes.status, 0);
+    const defJson = JSON.parse(defRes.stdout);
+    assert.ok(defJson.findings.some((f) => f.rule_id === "slop-cliche-metaphor"));
+    assert.ok(defJson.findings.some((f) => f.rule_id === "bur-promo-cliches"));
+    assert.ok(defJson.coverage && defJson.coverage.mode === "mechanics_only");
+    assert.ok(defJson.coverage.packs.includes("taste"));
+
+    const coreRes = spawnSync(process.execPath, [BIN, "check", "--packs", "core", "--format", "json", tasteFile], { encoding: "utf8" });
+    assert.equal(coreRes.status, 0);
+    const coreJson = JSON.parse(coreRes.stdout);
+    assert.equal(coreJson.findings.some((f) => f.rule_id === "slop-cliche-metaphor"), false);
+    assert.deepEqual(coreJson.coverage.packs, ["core"]);
+
+    // 2. Clean text with numbers, table, and long sentence >= 32 words triggers honest 0-match status + handoff coordinates
+    const cleanRich = path.join(tmp, "clean-case.md");
+    const longLine =
+      "Команда поддержки ежедневно проверяет десятки заявок от корпоративных заказчиков и переносит типовые ответы в отдельный справочник с версионированием через репозиторий, чтобы инженеры быстрее находили ограничения тарифов и правила развертывания новых модулей на собственных серверах без ручной пересборки конфигураций.";
+    fs.writeFileSync(
+      cleanRich,
+      [
+        "# Разбор процесса",
+        "",
+        "Отдел поддержки сократил время ответа до 20 секунд. Тариф для 5 редакторов бесплатный.",
+        "",
+        "| Вариант | Лимит | Цена |",
+        "| --- | --- | --- |",
+        "| Базовый | 5 редакторов | 0 руб. |",
+        "",
+        longLine,
+        "",
+        '<img src="data:image/webp;base64,UklGRh4AAABXRUJQ;ABCD" alt="Схема" />',
+        "",
+      ].join("\n"),
+      "utf8",
+    );
+    const textRes = spawnSync(process.execPath, [BIN, "check", "--semicolon", "error", cleanRich], { encoding: "utf8" });
+    assert.equal(textRes.status, 0, textRes.stdout);
+    assert.match(textRes.stdout, /механика слопа: 0 совпадений/);
+    assert.match(textRes.stdout, /смысл и факты не проверены/);
+    assert.match(textRes.stdout, /На допроверку модели/);
+    assert.match(textRes.stdout, /длинные фразы/);
+    assert.match(textRes.stdout, /таблицы: 1/);
+    assert.match(textRes.stdout, /цифры\/цены\/даты:/);
+    assert.equal(textRes.stdout.includes("typo-semicolon"), false);
+
+    // 3. No-handoff hides text handoff block
+    const noHand = spawnSync(process.execPath, [BIN, "check", "--no-handoff", cleanRich], { encoding: "utf8" });
+    assert.equal(noHand.stdout.includes("На допроверку модели"), false);
+
+    // 4. Multi-file check automatically populates series_repeats in handoff without failing strict on non-series run
+    const s1 = path.join(tmp, "post-1.md");
+    const s2 = path.join(tmp, "post-2.md");
+    fs.writeFileSync(s1, "Первый тест системы прошел за пять минут. Ищите детали в отчете.\n", "utf8");
+    fs.writeFileSync(s2, "Первый тест сборки занял восемь минут. Ищите детали в отчете.\n", "utf8");
+    const multiJson = JSON.parse(spawnSync(process.execPath, [BIN, "check", "--format", "json", s1, s2], { encoding: "utf8" }).stdout);
+    assert.ok(multiJson.handoff?.hotspots?.series_repeats?.repeated_openers?.length >= 1);
+    assert.ok(multiJson.handoff?.hotspots?.series_repeats?.repeated_closers?.length >= 1);
+
+    // 5. Audit fixes: mid-sentence year enumeration in grammar pack, expertise cliche, and empty adjective in docs
+    const midYear = "Пилот в конце 2024 года, переезд в 2025 году, запуск портала в 2026 году.\n";
+    assert.deepEqual(
+      checkText(midYear, { path: "enum.md", profile: "article", rules: ALL_RULES }),
+      [],
+    );
+    const expertiseHit = checkText("Отдел перенес свою экспертизу в обучение и шаблоны.\n", {
+      path: "case.md",
+      profile: "article",
+      rules: CORE_RULES,
+    });
+    assert.ok(expertiseHit.some((f) => f.rule_id === "bur-promo-cliches"));
+    const docsAdj = checkText("Редактор стал удобным инструментом для команды.\n", {
+      path: "docs.md",
+      profile: "docs",
+      rules: CORE_RULES,
+    });
+    assert.ok(docsAdj.some((f) => f.rule_id === "bur-empty-adjectives"));
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
 });

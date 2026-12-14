@@ -23,6 +23,9 @@ export const DEFAULT_JSX_TEXT_ATTRS = ["title", "subtitle", "description", "summ
 const INLINE_FORMAT_TAG_RX = /<\/?(?:strong|em|b|i|span|mark|u|s|small|sub|sup|a|Link)\b[^>]*>/gi;
 export const JSX_TAG_STRIP_RX = /<\/?[A-Za-z][A-Za-z0-9:-]*(?:\s+[^>\n]*)?\/?>|<\/?[A-Za-z][^>\n]*>/g;
 const INLINE_CHEVRON_QUOTE_RX = /«[^»\n]+»/g;
+const DATA_URI_RX = /\bdata:[a-z0-9.+-]+\/[a-z0-9.+-]+(?:;[a-z0-9=.+-]+)*(?:;base64)?,[A-Za-z0-9+/=%_-]*/gi;
+const HTML_IMG_TAG_RX = /<img\b([^>]*)>/gi;
+const HTML_ALT_ATTR_RX = /\balt=["']([^"']*)["']/i;
 
 export function escapeRegExp(s) {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -574,6 +577,13 @@ export function stripNonProseSpans(line) {
     cleaned = cleaned
       .replace(/!\[([^\[\]\n]*)\]\((?:[^()\n]|\([^()\n]*\))*\)(?:\{[^{}\n]+\})?/g, "$1")
       .replace(/\[([^\[\]\n]*)\]\((?:[^()\n]|\([^()\n]*\))*\)(?:\{[^{}\n]+\})?/g, "$1");
+  }
+  if (cleaned.includes("data:")) cleaned = cleaned.replace(DATA_URI_RX, " ");
+  if (/<img\b/i.test(cleaned)) {
+    cleaned = cleaned.replace(HTML_IMG_TAG_RX, (_, attrs) => {
+      const alt = attrs.match(HTML_ALT_ATTR_RX);
+      return alt && alt[1] ? ` ${alt[1]} ` : " ";
+    });
   }
   if (cleaned.includes("http")) cleaned = cleaned.replace(BARE_URL_RX, " ");
   if (cleaned.includes("<")) cleaned = cleaned.replace(INLINE_FORMAT_TAG_RX, "");

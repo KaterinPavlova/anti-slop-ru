@@ -2,6 +2,7 @@
 export {
   CODE_EXTS,
   ConfigError,
+  DEFAULT_CLI_PACKS,
   PROFILES,
   SKIP_DIRS,
   SUPPORTED_EXTS,
@@ -13,6 +14,7 @@ export {
 } from "./config/schema.mjs";
 export { checkStars, checkText } from "./engine/checkers.mjs";
 export { fixTypography } from "./engine/fix.mjs";
+export { buildHandoff } from "./engine/handoff.mjs";
 export { initConfigFromCorpus } from "./engine/init.mjs";
 export { DEFAULT_RULES_DIR, REPO_ROOT, compileRuleItems, discoverPacks, loadRules, pyRegexToJs, validateRegexSafety } from "./engine/regex.mjs";
 export { computeSlopScore, countApproxWords } from "./engine/score.mjs";
