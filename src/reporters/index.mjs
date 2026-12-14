@@ -44,7 +44,7 @@ export function formatReport(data, format = "text") {
   } = data;
 
   if (format === "score") {
-    return score ? `${score.value}/100 (${score.band})` : "0/100 (чисто)";
+    return score ? `${score.value}/100 (${score.band})` : "0/100 (нет сигналов)";
   }
 
   if (format === "json") {
@@ -146,6 +146,20 @@ export function formatReport(data, format = "text") {
     for (const cl of series.repeated_closers || []) {
       lines.push(`WARN [series-repeated-closer] финал «${cl.phrase}» повторяется в ${cl.count} файлах: ${cl.paths.join(", ")}`);
     }
+  }
+  if (findings.length > 0) {
+    const groups = new Map();
+    for (const f of findings) {
+      const rid = String(f?.rule_id || "");
+      let label = "слоп и стиль";
+      if (rid.startsWith("typo-") || rid.startsWith("md-") || rid === "social-max-chars") label = "типографика и разметка";
+      else if (rid.startsWith("artifact-")) label = "артефакты";
+      else if (rid.startsWith("gram-") || rid === "calque-punctuation") label = "грамматика";
+      else if (/^(?:lt-|yaspeller|hunspell|vale|markdownlint)/.test(rid)) label = "внешние линтеры";
+      groups.set(label, (groups.get(label) || 0) + 1);
+    }
+    const breakdown = [...groups.entries()].map(([k, v]) => `${k}: ${v}`).join(", ");
+    lines.push(`Мест для проверки: ${findings.length} (${breakdown})`);
   }
   const scoreSuffix = score ? ` · slop-score ${score.value}/100 (${score.band})` : "";
   lines.push(`anti-slop-ru (${profile}): ${errors} ERROR, ${warnings} WARN${scoreSuffix}`);

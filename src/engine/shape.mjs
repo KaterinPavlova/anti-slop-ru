@@ -5,7 +5,14 @@ import path from "node:path";
 
 import { ConfigError, compileConfigRegex } from "../config/schema.mjs";
 import { parseFrontmatterWithLists } from "../extractors/frontmatter.mjs";
-import { hasJsxComponents, iterProseLines, stripNonProseSpans } from "../extractors/markdown.mjs";
+import {
+  JSX_TAG_STRIP_RX,
+  buildJsxAttrRx,
+  extractMdxLineText,
+  hasJsxComponents,
+  scanMarkdownLines,
+  stripNonProseSpans,
+} from "../extractors/markdown.mjs";
 
 const ABBREV_WORDS = [
   "т. д", "т. п", "т. е", "т. к", "и. о", "см", "напр", "стр", "рис", "табл",
@@ -82,9 +89,12 @@ const TAUTOLOGY_STOP = new Set([
   "другой", "другая", "другое", "другие", "своего", "своему", "этого", "этому",
   "такой", "такого", "таким", "данный", "самый", "через", "время",
 ]);
-const REDUPLICATIVE_IDIOMS_RX = /\b(?:день\s+ото\s+дня|год\s+от\s+года|раз\s+за\s+разом|шаг\s+за\s+шагом|друг\s+(?:друга|другу|другом|о\s+друге)|время\s+от\s+времени|из\s+года\s+в\s+год|час\s+от\s+часу|один\s+на\s+один|лицом\s+к\s+лицу)\b/gi;
+const REDUPLICATIVE_IDIOMS_RX = new RegExp(
+  `${WB_L}(?:день\\s+ото\\s+дня|год\\s+от\\s+года|раз\\s+за\\s+разом|шаг\\s+за\\s+шагом|друг\\s+(?:друга|другу|другом|о\\s+друге)|время\\s+от\\s+времени|из\\s+года\\s+в\\s+год|час\\s+от\\s+часу|один\\s+на\\s+один|лицом\\s+к\\s+лицу)${WB_R}`,
+  "gi",
+);
 const TAUTOLOGY_TAILS = [
-  "остями", "остью", "ением", "анием", "ения", "ания", "ение", "ание",
+  "остями", "остью", "остей", "ости", "ость", "ением", "анием", "ения", "ания", "ение", "ание",
   "иями", "иям", "иях", "овать", "ивать", "ывать", "ешься", "ются", "ятся",
   "ться", "ого", "его", "ому", "ему", "ыми", "ими", "ами", "ями",
   "ать", "ять", "ить", "еть", "ешь", "ишь", "яет", "ет", "ит", "ут", "ют", "ят",
@@ -94,12 +104,68 @@ const TAUTOLOGY_TAILS = [
 ];
 const UNMISTAKABLE_GENITIVE_RX = /^[а-яё]{4,}(?:ния|тия|вия|ции|ости|ести|ов|ев|ей|ий|ых|их|ого|его)$/i;
 const GENITIVE_CHAIN_WORD_RX = /^[а-яё]{3,}(?:ния|тия|вия|ции|ости|ести|ов|ев|ей|ий|ых|их|ого|его|[аяыи])$/i;
-const CHAIN_BREAK_POS_RX = /^(?:в|во|на|с|со|к|ко|у|о|об|обо|и|а|но|или|да|же|бы|ли|не|ни|по|из|за|от|до|для|при|без|под|над|про|через|между|что|как|где|если|когда|потому|так|уже|еще|ещё|очень|это|эти|все|весь)$/i;
+const CHAIN_BREAK_POS_RX = /^(?:в|во|на|с|со|к|ко|у|о|об|обо|и|а|но|или|да|же|бы|ли|не|ни|по|из|за|от|до|для|при|без|под|над|про|через|между|что|как|где|если|когда|потому|так|уже|еще|ещё|очень|это|эти|все|весь|вчера|сегодня|завтра|дома|справа|слева|сначала|снова|сразу|туда|сюда|всегда|никогда|иногда|тогда|куда|откуда|внутри|снаружи|позади|впереди|дважды|трижды|однажды|нельзя|пора|надо|нужно|можно|мало|много|почти|совсем)$/i;
 const CHAIN_VERB_OR_NOM_ADJ_RX = /(?:ться|тся|[аяеиоуы]ть|[дсзй]ти|чь|ешь|[её]шь|ишь|ете|[её]те|ите|емся|[её]мся|имся|ут|ют|ат|ят|ет|ит|[аяеиоуы]л[аои]?|л[аои]сь|ые|ие|ая|яя|ое|ее)$/i;
-const PASSIVE_RX = new RegExp(
-  `${WB_L}(?:бы(?:л|ла|ло|ли|ть)|буд(?:ет|ут)|станов(?:ится|ятся)|явля(?:ется|ются))\\s+[а-яё]{3,}(?:ова|ева|ирова|а|е|я|и|ы|у|ю)?(?:н|на|но|ны|т|та|то|ты)${WB_R}`,
+const SHORT_PARTICIPLE_STEMS = [
+  "написан", "сделан", "создан", "передан", "выдан", "задан", "собран", "выбран", "разобран", "убран",
+  "признан", "связан", "показан", "указан", "доказан", "назван", "вызван", "описан", "подписан", "записан", "вписан",
+  "прочитан", "сломан", "сорван", "закрыт", "открыт", "скрыт", "покрыт", "принят", "занят", "снят", "начат",
+  "поднят", "понят", "забыт", "разбит", "сжат", "ст[её]рт", "разв[её]рнут", "св[её]рнут",
+  "выполнен", "заполнен", "дополнен", "проверен", "замерен", "потерян", "рассмотрен", "предусмотрен", "ускорен",
+  "внедр[её]н", "перенес[её]н", "отмен[её]н", "измен[её]н", "замен[её]н", "утвержд[её]н", "подтвержд[её]н",
+  "одобрен", "отклон[её]н", "удал[её]н", "отправлен", "добавлен", "исправлен", "подготовлен", "оформлен",
+  "обнаружен", "запущен", "включ[её]н", "выключен", "исключ[её]н", "назначен", "получен", "прекращ[её]н",
+  "определ[её]н", "установлен", "обновл[её]н", "раздел[её]н", "настроен", "построен", "перестроен", "устроен",
+  "встроен", "подключ[её]н", "реш[её]н", "сохран[её]н", "защищ[её]н", "запрещ[её]н", "разреш[её]н",
+  "ограничен", "остановлен", "выделен", "учт[её]н", "поддержан", "составлен", "представлен", "доставлен", "выставлен",
+  "выгружен", "загружен", "перегружен", "разгружен", "погружен", "устран[её]н",
+  "(?:пере|в|про|за|при|до|вы|от|с|под)вед[её]н", "вынесен", "принесен", "отнесен", "уведомлен",
+].join("|");
+const PASSIVE_PARTICIPLE_BODY = `(?:[а-яё]{2,}(?:ова|ева|ирова|изирова)н(?:а|о|ы)?|(?:${SHORT_PARTICIPLE_STEMS})(?:а|о|ы)?)`;
+const PASSIVE_AUX_PART_RX = new RegExp(
+  `${WB_L}(?:(?:бы(?:л|ла|ло|ли|ть)|буд(?:ет|ут)|стан(?:ет|ут))\\s+)?${PASSIVE_PARTICIPLE_BODY}${WB_R}`,
   "gi",
 );
+const REFLEXIVE_VERB_RX = new RegExp(
+  `${WB_L}[а-яё]{4,}(?:ает|яет|ует|юет|еет|ит|ет|ают|яют|уют|юют|ят|ут)ся${WB_R}`,
+  "gi",
+);
+const PASSIVE_MANNER_RX = new RegExp(
+  `${WB_L}(?:автоматически|вручную|принудительно|централизованно|системой|сервером|скриптом|движком|модулем|алгоритмом|пользователем|администратором|редактором|оператором|роботом|программой|командой|комиссией)${WB_R}`,
+  "i",
+);
+const AGENT_PREP_INSTR_RX = new RegExp(
+  `(?<!${WB_L}(?:с|со|под|над|между|перед|за|при|в|на|о|об|по|к|от|до|для|из|без)\\s+)${WB_L}[а-яё]{4,}(?:ом|ем|ём|ою|ею|ью|ами|ями)${WB_R}`,
+  "gi",
+);
+const NON_AGENT_INSTR_RX = /^(?:образом|временем|целом|итогом|утром|вечером|днем|ночью|летом|зимой|весной|осенью|разом|рядом|шагом|боком|рукой)$/i;
+const REFLEXIVE_SELF_RX = new RegExp(`${WB_L}сам(?:а|о|и)?${WB_R}`, "i");
+
+const NON_PASSIVE_REFLEXIVE_RX = /^(?:занима|пользу|обща|интересу|увлека|восхища|горди|довольно|довольству|явля|станов|каж|оказыва|оста|наде|бо|сме|улыба|соглаша|сомнева|стара|пыта|руководству|обменива|дел|отлича|ограничива|сталкива|стрем|добива|наслажда|любу|распоряжа|обзавод|владе)/i;
+
+function countPassiveConstructions(sents) {
+  let total = 0;
+  for (const s of sents) {
+    total += (s.match(PASSIVE_AUX_PART_RX) || []).length;
+    for (const clause of s.split(/[,;—–]/)) {
+      if (REFLEXIVE_SELF_RX.test(clause)) continue;
+      const rMatches = (clause.match(REFLEXIVE_VERB_RX) || []).filter((m) => !NON_PASSIVE_REFLEXIVE_RX.test(m));
+      if (!rMatches.length) continue;
+      let hasAgentOrManner = PASSIVE_MANNER_RX.test(clause);
+      if (!hasAgentOrManner) {
+        AGENT_PREP_INSTR_RX.lastIndex = 0;
+        for (const im of clause.matchAll(AGENT_PREP_INSTR_RX)) {
+          if (!NON_AGENT_INSTR_RX.test(im[0])) {
+            hasAgentOrManner = true;
+            break;
+          }
+        }
+      }
+      if (hasAgentOrManner) total += rMatches.length;
+    }
+  }
+  return total;
+}
 const NOT_ONLY_PAIR_RX = new RegExp(`${WB_L}не\\s+только(?=${WB_R}[^\\n.!?]*${WB_L}(?:но|а)\\s+и${WB_R})`, "gi");
 
 function escapeRx(s) {
@@ -119,16 +185,35 @@ function protectAbbreviations(text) {
 
 const EDITORIAL_NOTE_RX = /\[(?:уточнить(?:\s+(?:у\s+автора|[^:\]]+))?|нужен\s+факт|вопрос(?:\s+(?:для\s+)?автору)?|автору|примечание(?:\s+(?:для\s+автора|автору))?)(?:\s*:[^\]]*)?\]|\((?:вопрос\s+(?:для\s+)?автору|уточнить|автору|примечание(?:\s+(?:для\s+автора|автору))?)\s*:[^)\n]*\)/gi;
 
-function ensureSentenceEnding(text) {
-  const trimmed = text.trim();
+const HTML_STRUCT_SPLIT_RX = /(<\/?(?:table|thead|tbody|tfoot|colgroup|col|tr|td|th|caption|details|summary|p|div|section|li)\b[^>]*>)/gi;
+const HTML_TABLE_TAG_RX = /<\/?(?:table|thead|tbody|tfoot|colgroup|col|tr|td|th|caption)\b[^>]*>/i;
+const HTML_BLOCK_END_TAG_RX = /^<\/(?:td|th|tr|table|caption|summary|p|div|li)\s*>$/i;
+
+function ensureSentenceEnding(text, replaceTrailingColon = false) {
+  let trimmed = text.trim();
   if (!trimmed) return "";
+  if (replaceTrailingColon && trimmed.endsWith(":")) {
+    trimmed = trimmed.slice(0, -1).trimEnd();
+    if (!trimmed) return "";
+  }
   const tailStripped = trimmed.replace(/[»")\]\s]+$/, "");
   if (/[.!?…:]$/.test(tailStripped)) return trimmed;
   return `${trimmed}.`;
 }
 
+function cleanProseFragment(fragment) {
+  let cleaned = fragment.replace(JSX_TAG_STRIP_RX, " ");
+  cleaned = cleaned.replace(/^\s*(?:[-*+]|\d+\.)\s+/, "");
+  cleaned = cleaned.replace(/[*_`>]+/g, "").replace(/\s+/g, " ").trim();
+  if (!cleaned || cleaned.startsWith("#") || cleaned.startsWith("|") || cleaned.startsWith(":::") || cleaned.startsWith("{%") || cleaned.startsWith("---")) {
+    return "";
+  }
+  return cleaned;
+}
+
 /**
  * Извлекает чистую прозу без frontmatter, кода, таблиц, заголовков и ссылок.
+ * Корректно делит ячейки HTML-таблиц и JSX-компоненты на самостоятельные предложения.
  * @param {string} raw
  * @param {{ path?: string }} opts
  */
@@ -136,18 +221,76 @@ export function extractProseText(raw, { path: filePath = "<stdin>" } = {}) {
   const lines = raw.replace(/^\ufeff/, "").split(/\r\n|\r|\n|\u2028|\u2029/);
   const [, bodyStart] = parseFrontmatterWithLists(lines);
   const jsxMode = path.extname(filePath).toLowerCase() === ".mdx" || hasJsxComponents(lines, bodyStart);
+  const scanned = scanMarkdownLines(lines, bodyStart, { isMdx: jsxMode, ignoreQuotes: false });
+  const jsxAttrRx = buildJsxAttrRx();
   const kept = [];
-  for (const [lineNo, line] of iterProseLines(lines, bodyStart, [], jsxMode, false)) {
-    const s = line.trim();
-    if (!s || s.startsWith("#") || s.startsWith("|") || s.startsWith(":::") || s.startsWith("{%") || s.startsWith("---")) continue;
-    let cleaned = stripNonProseSpans(line);
-    cleaned = cleaned.replace(/^\s*(?:[-*+]|\d+\.)\s+/, "");
-    cleaned = cleaned.replace(/[*_`>]+/g, "").trim();
-    if (!cleaned) continue;
-    const rawLine = (lines[lineNo - 1] || "").trim();
-    const fromJsx = jsxMode && (/<[A-Za-z]/.test(rawLine) || /<\/[A-Za-z]/.test(rawLine) || /\b(?:title|subtitle|description|summary|excerpt|alt|label|placeholder)="[^"]*"/.test(rawLine));
-    kept.push(fromJsx ? ensureSentenceEnding(cleaned) : cleaned);
+  let tableDepth = 0;
+  let inOpenJsxTag = false;
+
+  const closeLastSentence = (replaceColon = false) => {
+    if (kept.length) kept[kept.length - 1] = ensureSentenceEnding(kept[kept.length - 1], replaceColon);
+  };
+
+  for (const entry of scanned) {
+    if (entry.inFence || entry.inMath || entry.inCodeTag || entry.inQuote || entry.inIndentedCode || entry.skippedByPattern) {
+      if (tableDepth > 0) closeLastSentence(true);
+      continue;
+    }
+    if (entry.isBlank || !entry.proseRaw.trim()) {
+      if (tableDepth > 0) closeLastSentence(true);
+      continue;
+    }
+
+    const rawLine = entry.proseRaw;
+    const trimmed = rawLine.trim();
+    if (jsxMode && /^(?:import|export)\s+/.test(trimmed)) continue;
+
+    if (
+      jsxMode &&
+      (inOpenJsxTag || (/^<\/?[A-Za-z]/.test(trimmed) && !HTML_TABLE_TAG_RX.test(trimmed)))
+    ) {
+      const [extracted, nextOpen] = extractMdxLineText(rawLine, inOpenJsxTag, jsxAttrRx);
+      inOpenJsxTag = nextOpen;
+      if (extracted) {
+        const cleaned = cleanProseFragment(stripNonProseSpans(extracted));
+        if (cleaned) kept.push(ensureSentenceEnding(cleaned));
+      }
+      continue;
+    }
+
+    const preCleaned = stripNonProseSpans(rawLine);
+    if (!preCleaned.trim()) continue;
+    const sPre = preCleaned.trim();
+    if (sPre.startsWith("#") || sPre.startsWith("|") || sPre.startsWith(":::") || sPre.startsWith("{%") || sPre.startsWith("---")) {
+      continue;
+    }
+
+    if (tableDepth > 0 && entry.isListLine) closeLastSentence(true);
+
+    const parts = preCleaned.includes("<") ? preCleaned.split(HTML_STRUCT_SPLIT_RX) : [preCleaned];
+    for (const part of parts) {
+      if (!part) continue;
+      if (part.startsWith("<") && HTML_STRUCT_SPLIT_RX.test(part)) {
+        HTML_STRUCT_SPLIT_RX.lastIndex = 0;
+        if (/^<table(?:\s|>)/i.test(part) && !part.endsWith("/>")) tableDepth++;
+        else if (/^<\/table\s*>$/i.test(part)) {
+          closeLastSentence(true);
+          tableDepth = Math.max(0, tableDepth - 1);
+        } else if (HTML_BLOCK_END_TAG_RX.test(part)) {
+          closeLastSentence(tableDepth > 0);
+        } else if (/^<(?:td|th)\b/i.test(part)) {
+          closeLastSentence(true);
+        }
+        continue;
+      }
+      HTML_STRUCT_SPLIT_RX.lastIndex = 0;
+      const frag = cleanProseFragment(part);
+      if (!frag) continue;
+      const hasJsxAttr = jsxMode && /\b(?:title|subtitle|description|summary|excerpt|alt|label|placeholder)="[^"]*"/.test(rawLine);
+      kept.push(hasJsxAttr ? ensureSentenceEnding(frag) : frag);
+    }
   }
+  if (tableDepth > 0) closeLastSentence(true);
   return kept.join("\n");
 }
 
@@ -179,6 +322,7 @@ function countSyllables(word) {
   const clean = word.toLowerCase();
   const ruGroups = clean.match(/[аеёиоуыэюя]+/g);
   if (ruGroups) return ruGroups.length;
+  if (/[а-яё]/i.test(clean)) return 0;
   const enGroups = clean.match(/[aeiouy]+/g);
   if (enGroups) return enGroups.length;
   return 1;
@@ -250,14 +394,14 @@ function detectTautologies(sentences) {
       }
     }
   }
-  return found.slice(0, 12);
+  return found;
 }
 
 function countGenitiveChains(sentences) {
   let chains = 0;
   for (const s of sentences) {
     // Разбиваем по знакам препинания: запятые и тире рвут цепочку падежей
-    const clauses = s.split(/[,;:—–()]+/);
+    const clauses = s.split(/(?:[,;:—–()]+|\s--\s)/);
     for (const clause of clauses) {
       const words = clause.match(CYR_WORD_RX) || [];
       let runWords = [];
@@ -352,7 +496,7 @@ export function analyzeText(raw, { path: filePath = "<stdin>" } = {}) {
   const commas = sents.reduce((acc, s) => acc + (s.split(",").length - 1), 0);
   const voiceMarkers = (prose.match(VOICE_RX) || []).length;
   const genitiveChains = countGenitiveChains(sents);
-  const passiveConstructions = (prose.match(PASSIVE_RX) || []).length;
+  const passiveConstructions = countPassiveConstructions(sents);
   const tautologies = detectTautologies(sents);
 
   return {

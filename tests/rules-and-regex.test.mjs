@@ -56,7 +56,7 @@ test("pyRegexToJs supports inline flags, Python escapes, and compileRuleItems va
   assert.equal(packs.length, 9);
   assert.deepEqual(
     packs.filter((p) => !p.default).map((p) => p.pack).sort(),
-    ["ai-tech", "infostyle", "marketing", "taste"],
+    ["ai-tech", "grammar", "infostyle", "marketing", "taste"],
   );
   const withTech = loadRules(DEFAULT_RULES_DIR, null, new Set(["ai-tech"]));
   assert.ok(withTech.length > rules.length);

@@ -183,7 +183,13 @@ function extractMultilineTemplates(text) {
     let start = startPos;
     let pos = startPos + 1;
     let curLine = startLine;
-    const buf = [];
+    let chunkLine = startLine;
+    let buf = [];
+    const flushChunk = () => {
+      const joined = buf.join("").trim().replace(/\s+/g, " ");
+      if (CYRILLIC_RX.test(joined)) entries.push([chunkLine, joined]);
+      buf = [];
+    };
     while (pos < n) {
       const ch = text[pos];
       if (ch === "\\" && pos + 1 < n) {
@@ -196,7 +202,7 @@ function extractMultilineTemplates(text) {
       }
       if (ch === "$" && text[pos + 1] === "{") {
         blankOuter(start, pos + 2);
-        buf.push(" ");
+        flushChunk();
         pos += 2;
         let depth = 1;
         while (pos < n && depth > 0) {
@@ -224,12 +230,12 @@ function extractMultilineTemplates(text) {
           else pos++;
         }
         start = pos;
+        chunkLine = curLine;
         continue;
       }
       if (ch === "`") {
         blankOuter(start, pos + 1);
-        const joined = buf.join("").trim().replace(/\s+/g, " ");
-        if (CYRILLIC_RX.test(joined)) entries.push([startLine, joined]);
+        flushChunk();
         return [pos + 1, curLine];
       }
       if (ch === "\n") { curLine++; buf.push(" "); }

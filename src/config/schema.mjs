@@ -44,11 +44,11 @@ export const CODE_EXTS = new Set([".tsx", ".jsx", ".ts", ".mts", ".cts", ".js", 
 
 /** Встроенные универсальные профили проверки текста. */
 export const PROFILES = {
-  article: { yo: "mixed", semicolon: "ignore", lists: "sentences", stars: true, plainText: false, strictExit: false },
-  landing: { yo: "mixed", semicolon: "ignore", lists: "ignore", stars: true, plainText: false, strictExit: false },
+  article: { yo: "mixed", semicolon: "ignore", lists: "ignore", stars: false, plainText: false, strictExit: false },
+  landing: { yo: "mixed", semicolon: "ignore", lists: "ignore", stars: false, plainText: false, strictExit: false },
   social: { yo: "ignore", semicolon: "ignore", lists: "ignore", stars: false, plainText: true, strictExit: false },
-  docs: { yo: "mixed", semicolon: "ignore", lists: "sentences", stars: true, plainText: false, strictExit: false },
-  strict: { yo: "mixed", semicolon: "warn", lists: "strict", stars: true, plainText: false, strictExit: true },
+  docs: { yo: "mixed", semicolon: "ignore", lists: "ignore", stars: false, plainText: false, strictExit: false },
+  strict: { yo: "mixed", semicolon: "ignore", lists: "ignore", stars: false, plainText: false, strictExit: true },
 };
 
 export const VALID_YO_MODES = new Set(["ignore", "mixed", "forbid", "require"]);
@@ -65,6 +65,7 @@ const KNOWN_CONFIG_KEYS = new Set([
   "lists",
   "stars",
   "plain_text",
+  "keep_double_dash",
   "max_chars",
   "chunk_separator",
   "comment_separator",
@@ -389,7 +390,7 @@ export function validateConfigData(cfgData, sourceLabel = ".antislop.json") {
   if (cfgData.lists !== undefined && !VALID_LIST_MODES.has(String(cfgData.lists))) {
     throw new ConfigError(`Некорректное значение lists=${JSON.stringify(cfgData.lists)} в ${sourceLabel}.`);
   }
-  for (const boolKey of ["stars", "plain_text", "ignore_quotes", "ignore_inline_quotes"]) {
+  for (const boolKey of ["stars", "plain_text", "keep_double_dash", "ignore_quotes", "ignore_inline_quotes"]) {
     if (cfgData[boolKey] !== undefined && typeof cfgData[boolKey] !== "boolean") {
       throw new ConfigError(`Поле ${boolKey} в ${sourceLabel} должно быть boolean.`);
     }
@@ -524,6 +525,10 @@ export function parseConfigSettings(cfgData, args = {}, cliIgnoreRules = new Set
     integrations = cfgData.integrations;
   }
 
+  if (cfgData.keep_double_dash !== undefined && typeof cfgData.keep_double_dash !== "boolean") {
+    throw new ConfigError(`Поле keep_double_dash в .antislop.json должно быть boolean.`);
+  }
+
   return {
     profile,
     packs: effPacks,
@@ -532,6 +537,7 @@ export function parseConfigSettings(cfgData, args = {}, cliIgnoreRules = new Set
     listsMode,
     starsMode: args.stars ?? cfgData.stars,
     plainMode: args.plainText ?? cfgData.plain_text,
+    keepDoubleDash: args.keepDoubleDash ?? cfgData.keep_double_dash ?? false,
     maxChars,
     chunkSeparator: rawChunkSep ? String(rawChunkSep) : null,
     commentSeparator: rawCommentSep ? String(rawCommentSep) : null,

@@ -187,7 +187,7 @@ function printMainHelp() {
     "  --jsx-text-attrs <список>                             Дополнительные JSX-атрибуты с текстом",
   "  --quote-tags <список>                                 Дополнительные HTML/JSX-теги цитат (кроме blockquote)",
     "  --skip-line-pattern <regex>                           Исключить служебные строки по regex",
-    "  --fix / --fix-dry-run [--nbsp]                        Автоисправление типографики, сущностей и «ё»",
+    "  --fix / --fix-dry-run [--nbsp] [--keep-double-dash]  Автоисправление типографики, сущностей и «ё»",
     "  --with <yaspeller,languagetool,vale,...>              Подключить внешние модули на прогон",
     "  --languagetool <url> / --spellcheck <tool> / --vale   Точечный запуск внешнего коннектора",
     "  --cluster-threshold <N> / --cluster-strict            Повышать WARN до ERROR в плотных абзацах",
@@ -253,12 +253,14 @@ function parseCheckCli(argv) {
     else if (flag === "--fix") { noInline(); args.fix = true; }
     else if (flag === "--fix-dry-run") { noInline(); args.fixDryRun = true; }
     else if (flag === "--nbsp") { noInline(); args.nbsp = true; }
+    else if (flag === "--keep-double-dash") { noInline(); args.keepDoubleDash = true; }
+    else if (flag === "--no-keep-double-dash") { noInline(); args.keepDoubleDash = false; }
     else if (flag === "--with") args.withTools.push(...collectCsvArg([takeVal()]));
     else if (flag === "--languagetool") args.languagetoolUrl = takeVal();
     else if (flag === "--spellcheck") args.spellcheck = takeVal();
     else if (flag === "--vale") { noInline(); args.vale = true; }
     else if (flag === "--markdownlint") { noInline(); args.markdownlint = true; }
-    else if (flag === "--no-md-structure") { noInline(); args.mdStructure = false; }
+    else if (flag === "--no-md-structure") { noInline(); }
     else if (flag === "--no-recommend") { noInline(); args.noRecommend = true; }
     else if (flag === "--changed-since") args.changedSince = takeVal();
     else if (flag === "--max-chars") {
@@ -295,10 +297,17 @@ function parseCheckCli(argv) {
   return args;
 }
 
-function settingsToCheckOpts(filePath, rules, settings) {
+/**
+ * @param {string} filePath
+ * @param {any[]} rules
+ * @param {Record<string, any>} settings
+ * @param {Set<string> | null} [categories]
+ */
+function settingsToCheckOpts(filePath, rules, settings, categories = null) {
   return {
     path: filePath,
     rules,
+    categories: categories ? [...categories] : null,
     profile: settings.profile,
     yoMode: settings.yoMode,
     semicolonMode: settings.semiMode,
@@ -445,17 +454,25 @@ async function runCheck(argv) {
         quoteTags: settings.quoteTags,
         skipLinePatterns: settings.skipLinePatterns,
         nbsp: Boolean(args.nbsp),
+        keepDoubleDash: Boolean(settings.keepDoubleDash),
       });
       content = fx.text;
       if (args.fix && !args.fixDryRun && args.format === "text") {
         process.stdout.write(content);
+        const postFixes = checkText(content, settingsToCheckOpts("<stdin>", rules, settings, cats));
+        const postBlocking = postFixes.filter((f) => f.level === "ERROR" || ((args.strict || PROFILES[settings.profile].strictExit) && f.level === "WARN"));
+        if (postBlocking.length) {
+          for (const f of postBlocking) {
+            process.stderr.write(`L${f.line} ${f.level} [${f.rule_id}] ${f.message}\n`);
+          }
+          return 1;
+        }
         return 0;
       }
       if (fx.changed) fixedFiles.push({ path: "<stdin>", changed: true, changes: fx.changes });
     }
     totalWords += countApproxWords(content);
-    const mdStructure = args.mdStructure === false ? false : !(effInt.markdownlint.enabled && effInt.markdownlint.avoidOverlap !== false);
-    const fileFindings = checkText(content, { ...settingsToCheckOpts("<stdin>", rules, settings), mdStructure });
+    const fileFindings = checkText(content, settingsToCheckOpts("<stdin>", rules, settings, cats));
     const extFindings = await runIntegrationsAsync({ text: content, displayPath: "<stdin>", integrations: effInt });
     const combined = [...fileFindings, ...extFindings];
     allFindings.push(...combined);
@@ -500,6 +517,7 @@ async function runCheck(argv) {
           quoteTags: settings.quoteTags,
           skipLinePatterns: settings.skipLinePatterns,
           nbsp: Boolean(args.nbsp),
+          keepDoubleDash: Boolean(settings.keepDoubleDash),
         });
         if (fx.changed) {
           if (args.fix && !args.fixDryRun) fs.writeFileSync(target.absPath, fx.text, "utf8");
@@ -510,8 +528,7 @@ async function runCheck(argv) {
 
       totalWords += countApproxWords(content);
       if (args.series) seriesInputs.push({ path: target.displayPath, text: content });
-      const mdStructure = args.mdStructure === false ? false : !(effInt.markdownlint.enabled && effInt.markdownlint.avoidOverlap !== false);
-      const fileFindings = checkText(content, { ...settingsToCheckOpts(target.displayPath, rules, settings), mdStructure });
+      const fileFindings = checkText(content, settingsToCheckOpts(target.displayPath, rules, settings, cats));
       const extFindings = args.gitStaged
         ? await runIntegrationsAsync({ text: content, displayPath: target.displayPath, integrations: { ...effInt, vale: { enabled: false }, markdownlint: { enabled: false } } })
         : await runIntegrationsAsync({ text: content, absPath: target.absPath, displayPath: target.displayPath, integrations: effInt });
@@ -534,9 +551,7 @@ async function runCheck(argv) {
   const uniqueProfiles = new Set(usedProfiles);
   const summaryProfile = args.profile || (uniqueProfiles.size === 1 ? usedProfiles[0] : (uniqueProfiles.size > 1 ? "mixed" : "article"));
 
-  const recommendations = !args.noRecommend && ["text", "json"].includes(args.format)
-    ? recommendConnectors({ projectDir: primaryDir, findings: allFindings, totalWords, integrations: lastIntegrations })
-    : [];
+  const recommendations = [];
 
   if (doFix && args.format === "text" && fixedFiles.length) {
     for (const fx of fixedFiles) {
@@ -603,7 +618,8 @@ function runShape(argv) {
     } else {
       const v = gitRep.verdict;
       if (v.deltas) {
-        console.log(`Сравнение с ${ref}:${gitRep.path}: слов ${v.deltas.words_pct}%, p90 ${v.deltas.p90_pct}%, Флеш ${v.deltas.flesch_diff >= 0 ? "+" : ""}${v.deltas.flesch_diff}, повторы ${v.deltas.tautologies_diff >= 0 ? "+" : ""}${v.deltas.tautologies_diff}`);
+        const passivePart = v.deltas.passive_diff ? `, пассив ${v.deltas.passive_diff >= 0 ? "+" : ""}${v.deltas.passive_diff}` : "";
+        console.log(`Сравнение с ${ref}:${gitRep.path}: слов ${v.deltas.words_pct}%, p90 ${v.deltas.p90_pct}%, Флеш ${v.deltas.flesch_diff >= 0 ? "+" : ""}${v.deltas.flesch_diff}, повторы ${v.deltas.tautologies_diff >= 0 ? "+" : ""}${v.deltas.tautologies_diff}${passivePart}`);
       }
       console.log(v.flattened ? `Предупреждение (ритм): ${v.reasons.join("; ")}` : "Ок (ритм): перепад длин сохранён.");
       console.log(!v.fidelity_ok && v.fidelity ? `Предупреждение (инварианты и факты): ${v.fidelity.issues.join("; ")}` : "Ок (инварианты и факты): числа, ссылки и смысл сохранены.");
@@ -646,7 +662,8 @@ function runShape(argv) {
       console.log(`ДО (${b.path}): слов ${b.words}, предл. ${b.sentences}, p90=${b.p90_words}, ст.откл=${b.sd_words}, перепад=${b.step_words}, Флеш=${b.flesch_ru}, пассив=${b.passive_constructions}`);
       console.log(`ПОСЛЕ (${a.path}): слов ${a.words}, предл. ${a.sentences}, p90=${a.p90_words}, ст.откл=${a.sd_words}, перепад=${a.step_words}, Флеш=${a.flesch_ru}, пассив=${a.passive_constructions}`);
       const d = verdict.deltas;
-      console.log(`Дельта: слов ${d.words_pct}%, p90 ${d.p90_pct}%, ст.откл ${d.sd_pct}%, перепад ${d.step_pct}%, Флеш ${d.flesch_diff >= 0 ? "+" : ""}${d.flesch_diff}, повторы ${d.tautologies_diff >= 0 ? "+" : ""}${d.tautologies_diff}`);
+      const passivePart = d.passive_diff ? `, пассив ${d.passive_diff >= 0 ? "+" : ""}${d.passive_diff}` : "";
+      console.log(`Дельта: слов ${d.words_pct}%, p90 ${d.p90_pct}%, ст.откл ${d.sd_pct}%, перепад ${d.step_pct}%, Флеш ${d.flesch_diff >= 0 ? "+" : ""}${d.flesch_diff}, повторы ${d.tautologies_diff >= 0 ? "+" : ""}${d.tautologies_diff}${passivePart}`);
       console.log(verdict.flattened ? `Предупреждение (ритм): текст стал заметно более плоским — ${verdict.reasons.join("; ")}` : "Ок (ритм): живой перепад длин и разнообразие фраз сохранены.");
       console.log(!verdict.fidelity_ok ? `Предупреждение (инварианты и факты): ${verdict.fidelity_issues.join("; ")}` : "Ок (инварианты и факты): модальность, причинность, числа и ссылки сохранены.");
     }

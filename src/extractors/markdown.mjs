@@ -2,7 +2,9 @@
 
 export const CYRILLIC_RX = /[А-Яа-яЁё]/;
 export const URL_RX = /\]\((?:[^()\n]|\([^()\n]*\))*\)|https?:\/\/\S+/g;
-export const LINK_URL_ONLY_RX = /\]\((?:[^()\n]|\([^()\n]*\))*\)/g;
+// Поддерживаем опциональный суффикс атрибутов Pandoc / markdown-it-attrs: [text](url){width=200px}
+export const LINK_URL_ONLY_RX = /\]\((?:[^()\n]|\([^()\n]*\))*\)(?:\{[^{}\n]+\})?/g;
+export const MD_IMAGE_RX = /!\[[^\[\]\n]*\]\((?:[^()\n]|\([^()\n]*\))*\)(?:\{[^{}\n]+\})?/g;
 export const BARE_URL_RX = /https?:\/\/\S+/g;
 export const INLINE_CODE_RX = /`[^`\n]+`/g;
 export const INLINE_MATH_RX = /(?<!\$)\$(?!\s)(?:[^$\n`]|\\\$)+(?<!\s)\$(?!\$)/g;
@@ -19,7 +21,7 @@ export const DEFAULT_QUOTE_TAGS = ["blockquote"];
 export const DEFAULT_JSX_TEXT_ATTRS = ["title", "subtitle", "description", "summary", "excerpt", "alt", "label", "placeholder"];
 
 const INLINE_FORMAT_TAG_RX = /<\/?(?:strong|em|b|i|span|mark|u|s|small|sub|sup|a|Link)\b[^>]*>/gi;
-const JSX_TAG_STRIP_RX = /<\/?[A-Za-z][^>\n]*>/g;
+export const JSX_TAG_STRIP_RX = /<\/?[A-Za-z][A-Za-z0-9:-]*(?:\s+[^>\n]*)?\/?>|<\/?[A-Za-z][^>\n]*>/g;
 const INLINE_CHEVRON_QUOTE_RX = /«[^»\n]+»/g;
 
 export function escapeRegExp(s) {
@@ -195,6 +197,7 @@ export function scanMarkdownLines(lines, bodyStart = 0, opts = {}) {
   let inQuoteTag = null;
   let inMathBlock = false;
   let inIndentedCode = false;
+  let htmlTableDepth = 0;
   let prevBlankOrStart = true;
   let inList = false;
   const commentState = { inHtmlComment: false, inJsxComment: false };
@@ -289,6 +292,9 @@ export function scanMarkdownLines(lines, bodyStart = 0, opts = {}) {
     }
 
     const isListLine = LIST_ITEM_RX.test(noComment) && !noComment.includes("{%");
+    const tableProbe = replaceInlineCodeSpans(trimmedNoComment, " ");
+    const tableOpens = (tableProbe.match(/<table(?:\s[^>\n]*)?>/gi) || []).filter((t) => !t.endsWith("/>")).length;
+    const tableCloses = (tableProbe.match(/<\/table\s*>/gi) || []).length;
     if (inIndentedCode) {
       if (raw.startsWith("    ") || raw.startsWith("\t")) {
         scanned.push({ lineNo, raw, proseRaw: "", isBlank: false, inFence: false, inMath: false, inCodeTag: false, inQuote: false, inIndentedCode: true, isListLine: false, isStructuralBreak: true, skippedByPattern: false });
@@ -296,11 +302,14 @@ export function scanMarkdownLines(lines, bodyStart = 0, opts = {}) {
       }
       inIndentedCode = false;
     }
-    if (prevBlankOrStart && !inList && !isListLine && (raw.startsWith("    ") || raw.startsWith("\t")) && !trimmedNoComment.startsWith("<")) {
+    if (htmlTableDepth === 0 && prevBlankOrStart && !inList && !isListLine && (raw.startsWith("    ") || raw.startsWith("\t")) && !trimmedNoComment.startsWith("<")) {
       inIndentedCode = true;
       prevBlankOrStart = false;
       scanned.push({ lineNo, raw, proseRaw: "", isBlank: false, inFence: false, inMath: false, inCodeTag: false, inQuote: false, inIndentedCode: true, isListLine: false, isStructuralBreak: true, skippedByPattern: false });
       continue;
+    }
+    if (tableOpens || tableCloses) {
+      htmlTableDepth = Math.max(0, htmlTableDepth + tableOpens - tableCloses);
     }
 
     if (isListLine) inList = true;
@@ -467,7 +476,7 @@ export function maskInlineQuotes(text) {
   return text.replace(INLINE_CHEVRON_QUOTE_RX, (m) => `«${" ".repeat(Math.max(0, m.length - 2))}»`);
 }
 
-function buildJsxAttrRx(extraAttrs = []) {
+export function buildJsxAttrRx(extraAttrs = []) {
   const names = [...new Set([...DEFAULT_JSX_TEXT_ATTRS, ...extraAttrs])].map(escapeRegExp);
   return new RegExp(`(?<![\\p{L}\\p{N}_-])(?:${names.join("|")})="([^"]*)"`, "gu");
 }
@@ -478,7 +487,7 @@ function buildJsxAttrRx(extraAttrs = []) {
  * @param {RegExp} jsxAttrRx
  * @returns {[string, boolean]}
  */
-function extractMdxLineText(raw, inOpenTag, jsxAttrRx) {
+export function extractMdxLineText(raw, inOpenTag, jsxAttrRx) {
   const attrs = [];
   jsxAttrRx.lastIndex = 0;
   for (const m of raw.matchAll(jsxAttrRx)) {
@@ -527,7 +536,16 @@ export function iterProseLines(lines, bodyStart, fmTextLines, isMdx = false, ign
     if (!entry.proseRaw.trim()) continue;
     const stripped = entry.proseRaw.trim();
     if (isMdx) {
-      if (/^(?:import|export)\s+/.test(stripped)) continue;
+      if (/^import\s+/.test(stripped)) continue;
+      if (/^export\s+/.test(stripped)) {
+        if (/<[A-Za-z][^>\n]*>/.test(stripped)) {
+          const jsxStart = entry.proseRaw.indexOf("<");
+          const [extracted, nextOpen] = extractMdxLineText(entry.proseRaw.slice(jsxStart), false, jsxAttrRx);
+          inOpenJsxTag = nextOpen;
+          if (extracted) out.push([entry.lineNo, extracted]);
+        }
+        continue;
+      }
       if (inOpenJsxTag || /^<\/?[A-Za-z]/.test(stripped)) {
         const [extracted, nextOpen] = extractMdxLineText(entry.proseRaw, inOpenJsxTag, jsxAttrRx);
         inOpenJsxTag = nextOpen;
@@ -552,7 +570,11 @@ export function stripNonProseSpans(line) {
   if (cleaned.includes("*/}")) cleaned = cleaned.replace(/\{\/\*.*?\*\/\}/g, " ");
   if (cleaned.includes("`")) cleaned = replaceInlineCodeSpans(cleaned, " ");
   if (cleaned.includes("$")) cleaned = cleaned.replace(INLINE_MATH_RX, " ");
-  if (cleaned.includes("](")) cleaned = cleaned.replace(/\[([^\[\]\n]*)\]\((?:[^()\n]|\([^()\n]*\))*\)/g, "$1");
+  if (cleaned.includes("](")) {
+    cleaned = cleaned
+      .replace(/!\[([^\[\]\n]*)\]\((?:[^()\n]|\([^()\n]*\))*\)(?:\{[^{}\n]+\})?/g, "$1")
+      .replace(/\[([^\[\]\n]*)\]\((?:[^()\n]|\([^()\n]*\))*\)(?:\{[^{}\n]+\})?/g, "$1");
+  }
   if (cleaned.includes("http")) cleaned = cleaned.replace(BARE_URL_RX, " ");
   if (cleaned.includes("<")) cleaned = cleaned.replace(INLINE_FORMAT_TAG_RX, "");
   return cleaned;

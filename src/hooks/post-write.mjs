@@ -158,8 +158,6 @@ export function evaluatePostWriteHook(opts = {}) {
       if (shouldSkipTarget(target, cfgRoot, baseCwd)) continue;
       const settings = parseConfigSettings(cfgData, { profile: opts.profile });
       if (isIgnoredPath(target, cfgRoot, settings.ignorePaths)) continue;
-      const integrations = normalizeIntegrations(settings.integrations);
-      const mdStructure = !(integrations.markdownlint.enabled && integrations.markdownlint.avoidOverlap !== false);
 
       const profile = settings.profile;
       const effPacks = settings.packs;
@@ -188,7 +186,6 @@ export function evaluatePostWriteHook(opts = {}) {
         quoteTags: settings.quoteTags,
         skipLinePatterns: settings.skipLinePatterns,
         capsMaxWords: settings.capsMaxWords,
-        mdStructure,
         ignoreRules: settings.ignoreRules,
         ignoreWords: settings.ignoreWords,
         ignoreQuotes: settings.ignoreQuotes,

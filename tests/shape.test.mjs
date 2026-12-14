@@ -173,4 +173,47 @@ test("compareFidelity aligns with editing-clarity and guards numbers and links",
   assert.ok(jsxMetrics.sentences >= 5, `expected >= 5 sentences, got ${jsxMetrics.sentences}`);
   assert.ok(jsxMetrics.p90_words <= 25, `expected reasonable p90_words, got ${jsxMetrics.p90_words}`);
   assert.ok(jsxMetrics.flesch_ru > 0);
+
+  // HTML <table> cells (inline and multiline) split into separate sentences without tag leakage
+  const htmlTableMd = [
+    "Короткое введение перед таблицей параметров. Вторая фраза поясняет формат.",
+    "",
+    '<table header="row">',
+    "<colgroup><col width=\"200\"/><col width=\"300\"/></colgroup>",
+    "<tr><td>Параметр</td><td>Значение</td><td>Описание</td></tr>",
+    "<tr>",
+    "  <td>",
+    "",
+    "    `PORT`",
+    "",
+    "  </td>",
+    "  <td>",
+    "",
+    "    По умолчанию: `8080`",
+    "",
+    "  </td>",
+    "  <td>",
+    "",
+    "    - Задает порт HTTP-сервера",
+    "    - Применяется после перезапуска",
+    "",
+    "  </td>",
+    "</tr>",
+    "</table>",
+    "",
+    "Смотрите схему ![Схема](./diagram.png){width=1200px height=600px} ниже.",
+  ].join("\n");
+  const tblMetrics = analyzeText(htmlTableMd, { path: "table.md" });
+  assert.ok(tblMetrics.sentences >= 7, `expected >= 7 sentences, got ${tblMetrics.sentences}`);
+  assert.ok(tblMetrics.p90_words <= 15, `expected compact p90_words, got ${tblMetrics.p90_words}`);
+  assert.ok(tblMetrics.flesch_ru > 30, `expected readable flesch_ru, got ${tblMetrics.flesch_ru}`);
+
+  const tblChanged = htmlTableMd.replace("По умолчанию: `8080`", "До 5 попыток");
+  const tblFid = compareFidelity(htmlTableMd, tblChanged);
+  assert.equal(tblFid.ok, false);
+  assert.ok(tblFid.details.numbers_added.includes("5"));
+
+  // ASCII double-dash breaks genitive chains just like em-dash
+  const ddChain = analyzeText("Срок согласования проекта -- проблема отдела снабжения.");
+  assert.equal(ddChain.genitive_chains, 0);
 });

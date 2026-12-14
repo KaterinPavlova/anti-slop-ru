@@ -19,8 +19,7 @@
       "language": "ru-RU"
     },
     "markdownlint": {
-      "enabled": false,
-      "avoidOverlap": true
+      "enabled": false
     },
     "vale": {
       "enabled": false

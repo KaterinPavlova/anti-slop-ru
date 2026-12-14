@@ -6,7 +6,8 @@ import { spawnSync } from "node:child_process";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { DEFAULT_RULES_DIR, buildRegex, testPatternOnExamples } from "../src/index.mjs";
+import { DEFAULT_RULES_DIR, buildRegex, initConfigFromCorpus, testPatternOnExamples } from "../src/index.mjs";
+import { guessCategory } from "../src/engine/propose.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
@@ -88,6 +89,18 @@ test("propose builds safe regexes without invalid escapes and supports --diff an
   const patAlmost = buildRegex("почти", { stem: true });
   const [badOk, goodOk] = testPatternOnExamples(patAlmost, ["Почти готово."], ["Почта пришла."]);
   assert.ok(badOk && goodOk);
+
+  assert.equal(guessCategory("под ключ"), "marketing");
+  assert.equal(guessCategory("осуществлять контроль"), "infostyle");
+  assert.equal(guessCategory("тихо падает"), "calques");
+  const [adjBad, adjGood] = testPatternOnExamples(buildRegex("штатный режим", { stem: true }), ["Сервис работает в штатном режиме."], ["Штаб переехал."]);
+  assert.ok(adjBad && adjGood);
+  const [liveBad, liveGood] = testPatternOnExamples(buildRegex("живой пример", { stem: true }), ["Посмотрите живые примеры в статье."], ["Животное ушло."]);
+  assert.ok(liveBad && liveGood);
+
+  const sampleInit = initConfigFromCorpus({ corpusPath: path.join(ROOT, "examples", "sample.md") });
+  assert.equal(sampleInit.config.yo, "forbid");
+  assert.equal(sampleInit.config.semicolon, "ignore");
 
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "antislop-prop-git-"));
   try {

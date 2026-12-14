@@ -23,6 +23,7 @@ import {
   JSX_COMMENT_RX,
   LINK_URL_ONLY_RX,
   LIST_ITEM_RX,
+  MD_IMAGE_RX,
   buildIgnoreMap,
   buildParaMap,
   collectProseParagraphs,
@@ -36,11 +37,11 @@ import {
   stripNonProseSpans,
 } from "../extractors/markdown.mjs";
 
-const GLOB_STAR_RX = /(?<![A-Za-zА-Яа-яЁё0-9_*])\*\.[A-Za-z0-9]+/g;
+const GLOB_STAR_RX = /(?:\*{1,2}\/|(?<![A-Za-zА-Яа-яЁё0-9_*])\/?\*\.[A-Za-z0-9]+|(?<=[A-Za-z0-9_.-])\/\*{1,2}(?=$|[\s.,;:!?)]))/g;
 const INLINE_MUL_RX = /(?<=[A-Za-z0-9])\*(?=[A-Za-z0-9])/g;
 const UNPAIRED_ASCII_PTR_RX = /(?:^|(?<=\s))\*{1,2}[A-Za-z_][A-Za-z0-9_]*(?=$|[\s,);.])/g;
 const INLINE_TYPE_PTR_RX = /(?:^|(?<=\s))[A-Za-z_][A-Za-z0-9_]*\*(?=\s)/g;
-const FOOTNOTE_STAR_RX = /(?<=[A-Za-zА-Яа-яЁё0-9)])\*{1,2}(?=$|[\s.,;:!?»")\]])/g;
+const FOOTNOTE_STAR_RX = /(?<=[A-Za-zА-Яа-яЁё0-9).])\*{1,2}(?=$|[\s.,;:!?»")\]])/g;
 const TASK_LIST_PREFIX_RX = /^\[(?: |x|X)\]\s+/;
 const INLINE_EXT_TAG_RX = /<\/?(?:strong|em|b|i|span|mark|u|s|small|sub|sup|a|Link)\b[^>]*>/gi;
 const JSX_TAG_STRIP_RX = /<\/?[A-Za-z][^>\n]*>/g;
@@ -48,9 +49,9 @@ const JSX_TAG_STRIP_RX = /<\/?[A-Za-z][^>\n]*>/g;
 const FAST_WB_L = "(?<![A-Za-zА-Яа-яЁё0-9_])";
 const FAST_WB_R = "(?![A-Za-zА-Яа-яЁё0-9_])";
 const YO_ANY_RX = /[A-Za-zА-Яа-яЁё0-9_]*[ёЁ][A-Za-zА-Яа-яЁё0-9_]*/g;
-const YO_WORD_RX = new RegExp(`${FAST_WB_L}(?=[A-Za-zА-Яа-яЁё0-9_]{2,})[A-Za-zА-Яа-яЁё0-9_]*[ёЁ][A-Za-zА-Яа-яЁё0-9_]*${FAST_WB_R}`, "g");
-const YO_PROPER_NOUN_RX = /^(?:ф[её]дор|п[её]тр|арт[её]м|сем[её]н|ал[её]н|матр[её]н|алф[её]ров|корол[её]в|горбач[её]в|хрущ[её]в|бер[её]зов|шр[её]дингер|г[её]те|р[её]нтген)[а-яё]*$/i;
-const YO_SURNAME_RX = /^[А-ЯЁ][а-яё]{2,}ёв(?:а|у|ым|е|ы|ых|ыми)?$/;
+export const YO_WORD_RX = new RegExp(`${FAST_WB_L}(?=[A-Za-zА-Яа-яЁё0-9_]{2,})[A-Za-zА-Яа-яЁё0-9_]*[ёЁ][A-Za-zА-Яа-яЁё0-9_]*${FAST_WB_R}`, "g");
+export const YO_PROPER_NOUN_RX = /^(?:ф[её]дор|п[её]тр|арт[её]м|сем[её]н|ал[её]н|матр[её]н|алф[её]ров|корол[её]в|горбач[её]в|хрущ[её]в|бер[её]зов|шр[её]дингер|г[её]те|р[её]нтген)[а-яё]*$/i;
+export const YO_SURNAME_RX = /^[А-ЯЁ][а-яё]{2,}ёв(?:а|у|ым|е|ы|ых|ыми)?$/;
 
 export const UNAMBIGUOUS_E_FOR_YO_MAP = {
   еще: "ещё",
@@ -78,12 +79,17 @@ export const UNAMBIGUOUS_E_FOR_YO_MAP = {
   поймет: "поймёт",
   приведет: "приведёт",
   вернется: "вернётся",
+  надежен: "надёжен",
+  серьезен: "серьёзен",
+  четок: "чёток",
+  тяжел: "тяжёл",
+  черен: "чёрен",
   трех: "трёх",
   четырех: "четырёх",
 };
 
-const UNAMBIGUOUS_E_FOR_YO_RX = new RegExp(
-  `${FAST_WB_L}(?:еще|ее|причем|вперед|придется|найдется|остается|дается|удается|живет|идет|ведет|несет|дает|встает|пойдет|пройдет|дойдет|найдет|придет|возьмет|начнет|поймет|приведет|вернется|надежн[A-Za-zА-Яа-яЁё0-9_]*|серьезн[A-Za-zА-Яа-яЁё0-9_]*|жестк[A-Za-zА-Яа-яЁё0-9_]*|четк[A-Za-zА-Яа-яЁё0-9_]*|тяжел(?:ый|ого|ому|ым|ом|ая|ой|ую|ое|ые|ых|ыми)|черн(?:ый|ого|ому|ым|ом|ая|ой|ую|ое|ые|ых|ыми)|объем(?:|а|у|ом|е|ы|ов|ам|ами|ах)|отчет(?:|а|у|ом|е|ы|ов|ам|ами|ах)|учет(?:|а|у|ом|е)|счет(?:|у|ом|е|ы|ов|ам|ами|ах)|расчет(?:|а|у|ом|е|ы|ов|ам|ами|ах)|разъем(?:|а|у|ом|е|ы|ов|ам|ами|ах)|прием(?:|а|у|ом|е|ы|ов|ам|ами|ах)|трех|четырех)${FAST_WB_R}`,
+export const UNAMBIGUOUS_E_FOR_YO_RX = new RegExp(
+  `${FAST_WB_L}(?:еще|ее|причем|вперед|придется|найдется|остается|дается|удается|живет|идет|ведет|несет|дает|встает|пойдет|пройдет|дойдет|найдет|придет|возьмет|начнет|поймет|приведет|вернется|надежен|серьезен|четок|тяжел|черен|надежн[A-Za-zА-Яа-яЁё0-9_]*|серьезн[A-Za-zА-Яа-яЁё0-9_]*|жестк[A-Za-zА-Яа-яЁё0-9_]*|четк[A-Za-zА-Яа-яЁё0-9_]*|тяжел(?:ый|ого|ому|ым|ом|ая|ой|ую|ое|ые|ых|ыми)|черн(?:ый|ого|ому|ым|ом|ая|ой|ую|ое|ые|ых|ыми)|объем(?:|а|у|ом|е|ы|ов|ам|ами|ах)|отчет(?:|а|у|ом|е|ы|ов|ам|ами|ах)|учет(?:|а|у|ом|е)|счет(?:|ом|е)|подсчет(?:|а|у|ом|е|ы|ов|ам|ами|ах)|расчет(?:|а|у|ом|е|ы|ов|ам|ами|ах)|разъем(?:|а|у|ом|е|ы|ов|ам|ами|ах)|прием(?:|а|у|ом|е|ы|ов|ам|ами|ах)|трех|четырех)${FAST_WB_R}`,
   "gi",
 );
 
@@ -168,7 +174,7 @@ function checkYo(filePath, proseEntries, mode, ignoredPhrases = [], ignoreMap = 
           if (YO_PROPER_NOUN_RX.test(tok) || YO_SURNAME_RX.test(tok)) continue;
           if (/^[А-ЯЁA-Z]/.test(tok[0])) {
             const prefix = clean.slice(0, m.index).trimEnd();
-            if (prefix && !/[.!?…:—«"(]$/.test(prefix)) continue;
+            if (prefix && !/(?:^#{1,6}|^(?:[-*+]|\d+\.)|^>|[.!?…:—«"(])$/.test(prefix)) continue;
           }
         }
         yoHits.push([lineNo, tok]);
@@ -349,7 +355,7 @@ function checkLists(filePath, lines, bodyStart, mode = "strict", ignoreQuotes = 
     const { lineNo, lineNos, raw: rawItem, groupId } = it;
     const item = rawItem.replace(ANTISLOP_COMMENT_RX, "").trim();
     const itemNoTask = item.replace(TASK_LIST_PREFIX_RX, "");
-    const cleanItem = itemNoTask.replace(LINK_URL_ONLY_RX, "]").replace(BARE_URL_RX, "");
+    const cleanItem = itemNoTask.replace(MD_IMAGE_RX, " ").replace(LINK_URL_ONLY_RX, "]").replace(BARE_URL_RX, "");
     const plain = cleanItem.replace(/[*_`\[\]«»"']/g, "").trim();
     if (!plain || item.startsWith("![")) continue;
 
@@ -370,7 +376,11 @@ function checkLists(filePath, lines, bodyStart, mode = "strict", ignoreQuotes = 
       });
     }
 
-    let tailSrc = item.replace(LINK_URL_ONLY_RX, "]").replace(INLINE_EXT_TAG_RX, "");
+    let tailSrc = item
+      .replace(MD_IMAGE_RX, "")
+      .replace(LINK_URL_ONLY_RX, "]")
+      .replace(INLINE_EXT_TAG_RX, "")
+      .replace(/<(?:img|image)\b[^>]*\/?>/gi, "");
     if (tailSrc.includes("-->")) tailSrc = tailSrc.replace(HTML_COMMENT_RX, "");
     const tail = tailSrc.replace(/[*_`\s]+$/g, "");
     const tailForPunct = tail.replace(/[»"')\]\s]+$/g, "");
@@ -464,8 +474,8 @@ export function checkStars(filePath, lines, bodyStart, isMdx = false, ignoreQuot
       });
       return;
     }
-    const t2 = t.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
-    const t3 = t2.replace(/\*([^*]+)\*/g, "<em>$1</em>");
+    const t2 = t.replace(/(?<!\*)\*\*(?![*\s.,;:!?»")\]])([^*]+?(?<![*\s(«\[\\]))\*\*(?!\*)/g, "<strong>$1</strong>");
+    const t3 = t2.replace(/(?<!\*)\*(?![*\s.,;:!?»")\]])([^*\n]+?(?<![*\s(«\[\\]))\*(?!\*)/g, "<em>$1</em>");
     const t4 = t3.replace(UNPAIRED_ASCII_PTR_RX, "PTR");
     const t5 = t4.replace(INLINE_TYPE_PTR_RX, "PTR");
     // Сноски вида "бесплатно*" или "(см. ниже)*" допустимы, если нет непарной открывающей звездочки
@@ -496,7 +506,9 @@ export function checkStars(filePath, lines, bodyStart, isMdx = false, ignoreQuot
       if (entry.proseRaw.trim().startsWith("|")) {
         const rowClean = replaceInlineCodeSpans(entry.proseRaw.trim(), "CODE").replace(/^\||\|$/g, "");
         for (const cell of rowClean.split(/(?<!\\)\|/g)) {
-          checkBlock([[entry.lineNo, cell.trim()]]);
+          const trimmedCell = cell.trim();
+          if (/^\*{1,3}$/.test(trimmedCell)) continue;
+          checkBlock([[entry.lineNo, trimmedCell]]);
         }
       }
       continue;
@@ -737,6 +749,77 @@ function checkNostCluster(filePath, proseEntries, profile, paraMap, ignoredPhras
   return out;
 }
 
+const ABSTRACT_NOMINAL_RX = /(?:ени(?:[еяюй]|ем|ям|ями|ях)|ани(?:[еяюй]|ем|ям|ями|ях)|аци(?:[яиюй]|ей|ям|ями|ях)|изаци(?:[яиюй]|ей|ям|ями|ях)|ост(?:[ьиь]|ей|ям|ями|ях|ью)|ств[оауеи]|олог(?:и[яию]|ией))$/i;
+const ABSTRACT_CONCRETE_ENTITY_RX = /^(?:подразделени|уведомлени|сообщени|изображени|разрешени|объявлени|распоряжени|заявлени|оглавлени|здани|помещени|удостоверени)/i;
+const ABSTRACT_ACTION_IMPERATIVE_RX = /^(?:создайте|выберите|нажмите|откройте|укажите|сохраните|удалите|проверьте|добавьте|введите|перейдите|включите|отключите|установите|задайте|удостоверьтесь|перебирайте|настройте|запустите|очистите|приложите|заполните|отправьте)$/i;
+const ABSTRACT_HYPE_RX = /^(?:любой|любого|любому|любых|кажд|большинств|мног|современн|традиционн|правильн|грамотн|устойчив|ключев|базов|передов|интуитивн|принципиальн|разрозненн|фундамент|рычаг|потенциал|системн|един(?:ый|ого|ому|ым|ом|ая|ой|ую|ое|ые|ых|ыми)$|вс(?:е|ех|ем|еми)$|качественн|комплексн|понятн|предсказуем|последовател|централизован|согласованн|упорядочен|повседневн|своевременн|регулярн|рутинн|бесконечн|довери|отдач|целостн|эффективн|совместн|операционн|информационн|корпоративн|стратегическ|стабильн|основн|позволя|обеспеч(?:ит|ат|ил[аои]?|ива\w*)|способству|формиру|снижа|повыша|упроща|укрепля|облегча|оптимизиру|способн|помога|определя|демонстриру|фокусиру|сосредоточи|заставля|игнориру|переста|поддержива|предотвраща|организу|действительн|по-настоящ|сегодня|навсегда)/i;
+const CONCRETE_TECH_ACRONYM_RX = /\b(?!(?:AI|IT|B2B|B2C|SaaS)\b)[A-Z]{2,}[A-Za-z0-9-]*\b/;
+
+function isAbstractGroundableSentence(sent) {
+  if (/[\d%₽$€`\/]|https?:\/\/|\.[a-z]{2,4}\b|«[^»\n]*\s+[^»\n]*\s+[^»\n]*»/i.test(sent)) return true;
+  if (CONCRETE_TECH_ACRONYM_RX.test(sent)) return true;
+  if (/(?<![.!?…:])\s+(?!(?:Вы|Вам|Вас|Вами|Ваш\w*|IT|AI|B2B|B2C|SaaS)\b)[А-ЯЁ][а-яё]{2,}/.test(sent)) return true;
+  const words = (sent.match(/[А-Яа-яЁё]{2,}/g) || []).map((w) => w.toLowerCase());
+  return words.some((w) => ABSTRACT_ACTION_IMPERATIVE_RX.test(w));
+}
+
+function checkAbstractParagraph(filePath, proseEntries, paraMap, profile, ignoredPhrases = [], ignoreMap = new Map(), ignoreInlineQuotes = false, isCodeOrData = false) {
+  if (!["article", "landing", "social", "docs", "strict"].includes(profile)) return [];
+  const groups = new Map();
+  for (let idx = 0; idx < proseEntries.length; idx++) {
+    const [lineNo, raw] = proseEntries[idx];
+    const trimmed = raw.trimStart();
+    if (!trimmed || trimmed.startsWith("#") || LIST_ITEM_RX.test(raw)) continue;
+    const pid = isCodeOrData ? `entry:${idx}` : (paraMap.get(lineNo) ?? lineNo);
+    const clean = prepareProseLine(raw, ignoredPhrases, ignoreInlineQuotes);
+    if (!groups.has(pid)) groups.set(pid, { firstLine: lineNo, suppressed: false, parts: [] });
+    const grp = groups.get(pid);
+    if (isLineSuppressed(ignoreMap, lineNo, "slop-abstract-paragraph")) grp.suppressed = true;
+    grp.parts.push(clean);
+  }
+  const out = [];
+  for (const grp of groups.values()) {
+    if (grp.suppressed || !grp.parts.length) continue;
+    const rawText = grp.parts.join(" ").replace(/\s+/g, " ").trim();
+    const sentences = splitParagraphForFragments(rawText);
+    const substantive = [];
+    let hasConcrete = false;
+    for (const sent of sentences) {
+      const sWords = (sent.match(/[А-Яа-яЁё]{2,}/g) || []).map((w) => w.toLowerCase());
+      if (sWords.length <= 4) continue;
+      if (isAbstractGroundableSentence(sent)) {
+        hasConcrete = true;
+        break;
+      }
+      substantive.push(...sWords);
+    }
+    if (hasConcrete || substantive.length < 16) continue;
+    const words = substantive;
+    let nominalCount = 0;
+    let hypeCount = 0;
+    for (const w of words) {
+      if (w.length >= 7 && ABSTRACT_NOMINAL_RX.test(w) && !ABSTRACT_CONCRETE_ENTITY_RX.test(w)) nominalCount++;
+      else if (ABSTRACT_HYPE_RX.test(w)) hypeCount++;
+    }
+    const total = nominalCount + hypeCount;
+    const mixedHeavy = hypeCount >= 1 && total >= 5 && (nominalCount >= 3 || hypeCount >= 3) && total / words.length >= 0.25;
+    const nominalHeavy = hypeCount >= 1 && words.length >= 20 && nominalCount >= 6 && nominalCount / words.length >= 0.25;
+    if (mixedHeavy || nominalHeavy) {
+      out.push({
+        path: filePath,
+        line: grp.firstLine,
+        level: "WARN",
+        rule_id: "slop-abstract-paragraph",
+        message: "абзац из общих оценок без цифр, примеров, имен и ограничений",
+        match: rawText.slice(0, 65),
+        why: "Длинный абзац опирается на отвлеченные существительные и универсальные кванторы без единого проверяемого факта или механизма.",
+        replace_with: "Добавьте конкретное условие, число, имя сценария или покажите, что именно и на чем ломается.",
+      });
+    }
+  }
+  return out;
+}
+
 function checkBoldList(filePath, bodyEntries, profile, ignoredPhrases = [], ignoreMap = new Map()) {
   if (!["landing", "social", "strict"].includes(profile)) return [];
   const out = [];
@@ -813,7 +896,7 @@ function checkFinalQuestionChain(filePath, bodyEntries, profile, ignoredPhrases 
 
 function hasFragmentPredicate(sent, words) {
   // Двусоставное номинативное предложение с тире («Цель — скорость.») — норма русского синтаксиса
-  if (/\s[—–-]\s/.test(sent)) return true;
+  if (/\s(?:--|[—–-])\s/.test(sent)) return true;
   if (words.length <= 2 && words.every((w) => FRAG_COMPARATIVE_RX.test(w))) return true;
   return words.some((w) => FRAG_PREDICATIVES.has(w) || FRAG_SPECIAL_VERBS.has(w) || FRAG_VERB_ENDING_RX.test(w));
 }
@@ -854,7 +937,9 @@ function checkNominalFragments(filePath, bodyEntries, profile, ignoredPhrases = 
 
     let run = [];
     const flushFragRun = () => {
-      if (!isUniformPrepAnaphora(run) && (run.length >= 3 || (run.length === 2 && run.some(([, ws]) => ws.some((w) => FRAG_ABSTRACT_TERMS.has(w)))))) {
+      const hasAbstract = run.some(([, ws]) => ws.some((w) => FRAG_ABSTRACT_TERMS.has(w)));
+      const hasDanglingCaseOrPrep = run.some(([s, ws]) => FRAG_PREP_START_RX.test(s) || ws.some((w) => /(?:ую|юю)$/.test(w)));
+      if (!isUniformPrepAnaphora(run) && ((run.length >= 3 && (hasAbstract || hasDanglingCaseOrPrep)) || (run.length === 2 && hasAbstract))) {
         const preview = run.map(([s]) => s).join(" ").slice(0, 65);
         out.push({
           path: filePath,
@@ -883,141 +968,6 @@ function checkNominalFragments(filePath, bodyEntries, profile, ignoredPhrases = 
       else flushFragRun();
     }
     flushFragRun();
-  }
-  return out;
-}
-
-function slugifyHeadingAnchor(headingText) {
-  return headingText
-    .replace(/`([^`]*)`/g, "$1")
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
-    .replace(/\{#[^}]+\}/g, "")
-    .trim()
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}\s_-]/gu, "")
-    .replace(/\s+/g, "-");
-}
-
-function checkMarkdownStructure(filePath, lines, bodyStart, profile, ext, ignoreMap = new Map(), scanOpts = {}) {
-  if (!["article", "docs", "strict"].includes(profile)) return [];
-  const scanned = scanMarkdownLines(lines, bodyStart, { ...scanOpts, isMdx: ext === ".mdx", ignoreQuotes: false });
-  const out = [];
-  const anchors = new Set();
-  const slugCounts = new Map();
-  const headings = [];
-  const proseLines = [];
-
-  for (const entry of scanned) {
-    if (entry.inFence || entry.inIndentedCode || entry.inCodeTag || entry.inMath) continue;
-    const raw = entry.raw;
-    for (const idMatch of raw.matchAll(/(?:id|name)=["']([^"'\s]+)["']|\{#([A-Za-z0-9_-]+)\}/gi)) {
-      const id = (idMatch[1] || idMatch[2] || "").trim().toLowerCase();
-      if (id) anchors.add(id);
-    }
-    const hm = raw.match(/^\s*(#{1,6})\s+(.+?)\s*#*\s*$/);
-    if (hm) {
-      const level = hm[1].length;
-      const text = hm[2].trim();
-      const baseSlug = slugifyHeadingAnchor(text);
-      if (baseSlug) {
-        const cnt = slugCounts.get(baseSlug) || 0;
-        slugCounts.set(baseSlug, cnt + 1);
-        anchors.add(cnt === 0 ? baseSlug : `${baseSlug}-${cnt}`);
-      }
-      headings.push({ lineNo: entry.lineNo, level, text });
-    } else if (!entry.isBlank && !entry.inQuote && !entry.skippedByPattern) {
-      proseLines.push(entry);
-    }
-  }
-
-  let prevLevel = 0;
-  let prevLine = 0;
-  for (let i = 0; i < headings.length; i++) {
-    const h = headings[i];
-    if (/\[[^\]]+\]\([^)]+\)/.test(h.text) && !isLineSuppressed(ignoreMap, h.lineNo, "md-link-in-heading")) {
-      out.push({
-        path: filePath,
-        line: h.lineNo,
-        level: "WARN",
-        rule_id: "md-link-in-heading",
-        message: `ссылка внутри заголовка: «${h.text.slice(0, 55)}»`,
-        match: h.text.slice(0, 40),
-        why: "Ссылки в заголовках ломают автогенерируемое оглавление и якоря.",
-        replace_with: "Вынесите ссылку в первый абзац под заголовком.",
-      });
-    }
-    if (prevLevel > 0 && h.level - prevLevel >= 2 && !isLineSuppressed(ignoreMap, h.lineNo, "md-heading-jump")) {
-      out.push({
-        path: filePath,
-        line: h.lineNo,
-        level: "WARN",
-        rule_id: "md-heading-jump",
-        message: `пропущен уровень заголовка (h${prevLevel} -> h${h.level}): «${h.text.slice(0, 50)}»`,
-        match: "#".repeat(h.level),
-        why: "Скачок уровней заголовков сбивает иерархию документа и ридеры доступности.",
-        replace_with: `Используйте h${prevLevel + 1} вместо h${h.level}.`,
-      });
-    }
-    if (prevLevel > 0 && h.level === prevLevel + 1) {
-      const hasBodyBetween = scanned.some(
-        (e) => e.lineNo > prevLine && e.lineNo < h.lineNo && !e.isBlank && !e.inFence && !e.inCodeTag && !e.skippedByPattern,
-      );
-      if (!hasBodyBetween && !isLineSuppressed(ignoreMap, h.lineNo, "md-empty-parent-heading")) {
-        out.push({
-          path: filePath,
-          line: h.lineNo,
-          level: "WARN",
-          rule_id: "md-empty-parent-heading",
-          message: `подзаголовок h${h.level} идёт сразу после h${prevLevel} без вводного текста`,
-          match: h.text.slice(0, 40),
-          why: "Между заголовком раздела и первым подразделом нужен хотя бы 1–2 вводных предложения.",
-          replace_with: "Добавьте короткий вводный абзац между заголовками или объедините уровни.",
-        });
-      }
-    }
-    prevLevel = h.level;
-    prevLine = h.lineNo;
-  }
-
-  const urlSeen = new Map();
-  for (const entry of proseLines) {
-    const lineNo = entry.lineNo;
-    const clean = replaceInlineCodeSpans(entry.proseRaw.replace(ANTISLOP_COMMENT_RX, " "), " ");
-    for (const am of clean.matchAll(/\[[^\]]+\]\(#([A-Za-zА-Яа-яЁё0-9_-]+)\)/g)) {
-      const targetSlug = am[1].toLowerCase();
-      if (headings.length > 0 && !anchors.has(targetSlug) && !isLineSuppressed(ignoreMap, lineNo, "md-broken-local-anchor")) {
-        out.push({
-          path: filePath,
-          line: lineNo,
-          level: "WARN",
-          rule_id: "md-broken-local-anchor",
-          message: `битая внутренняя ссылка на якорь #${am[1]}`,
-          match: `#${am[1]}`,
-          why: "Заголовок с таким якорем в этом документе не найден.",
-          replace_with: "Проверьте точное имя заголовка или обновите #якорь.",
-        });
-      }
-    }
-    if (!isLineSuppressed(ignoreMap, lineNo, "md-duplicate-url")) {
-      for (const um of clean.matchAll(/\]\((https?:\/\/[^)\s]+)\)|(?<![(\[])(https?:\/\/[^\s)>\]"']+)/g)) {
-        const url = (um[1] || um[2] || "").replace(/[.,;:!?]+$/, "");
-        if (!url) continue;
-        const cnt = (urlSeen.get(url) || 0) + 1;
-        urlSeen.set(url, cnt);
-        if (cnt === 3) {
-          out.push({
-            path: filePath,
-            line: lineNo,
-            level: "WARN",
-            rule_id: "md-duplicate-url",
-            message: `одна и та же ссылка повторяется в документе 3+ раз: ${url.slice(0, 60)}`,
-            match: url,
-            why: "Повторяющиеся ссылки перегружают прозу и отвлекают читателя.",
-            replace_with: "Оставьте ссылку при первом упоминании или в финальном блоке.",
-          });
-        }
-      }
-    }
   }
   return out;
 }
@@ -1106,31 +1056,42 @@ export function checkText(text, opts = {}) {
     proseEntries = iterProseLines(lines, bodyStart, fmLines, ext === ".mdx", effIgnoreQuotes, scanOpts);
   }
 
+  const cats = Array.isArray(opts.categories) || opts.categories instanceof Set ? new Set(opts.categories) : null;
+  const hasCat = (name) => !cats || cats.has(name);
+
   let findings = [];
   if (!isCodeOrData) {
-    if (opts.maxChars != null) findings.push(...checkMaxChars(filePath, lines, bodyStart, opts.maxChars, chunkSepRx));
-    if (effPlain) findings.push(...checkPlainTextMarkdown(filePath, lines, bodyStart, chunkSepRx));
-    if (effStars) findings.push(...checkStars(filePath, lines, bodyStart, ext === ".mdx", effIgnoreQuotes, ignoreMap, scanOpts));
-    if (effLists !== "ignore") findings.push(...checkLists(filePath, lines, bodyStart, effLists, effIgnoreQuotes, ignoreMap, scanOpts));
-    if (opts.mdStructure !== false && !effPlain) {
-      findings.push(...checkMarkdownStructure(filePath, lines, bodyStart, profile, ext, ignoreMap, scanOpts));
-    }
+    if (hasCat("social") && opts.maxChars != null) findings.push(...checkMaxChars(filePath, lines, bodyStart, opts.maxChars, chunkSepRx));
+    if ((hasCat("markdown") || hasCat("typography")) && effPlain) findings.push(...checkPlainTextMarkdown(filePath, lines, bodyStart, chunkSepRx));
+    if ((hasCat("markdown") || hasCat("typography")) && effStars) findings.push(...checkStars(filePath, lines, bodyStart, ext === ".mdx", effIgnoreQuotes, ignoreMap, scanOpts));
+    if (hasCat("typography") && effLists !== "ignore") findings.push(...checkLists(filePath, lines, bodyStart, effLists, effIgnoreQuotes, ignoreMap, scanOpts));
   }
-  findings.push(...checkYo(filePath, proseEntries, effYo, ignoredPhrases, ignoreMap, effIgnoreInlineQuotes));
-  findings.push(...checkSemicolon(filePath, proseEntries, effSemi, ignoredPhrases, ignoreMap, effIgnoreInlineQuotes));
-  findings.push(...checkArtifacts(filePath, proseEntries, isCodeOrData, ext, ignoredPhrases, ignoreMap, effIgnoreInlineQuotes));
+  if (hasCat("typography")) {
+    findings.push(...checkYo(filePath, proseEntries, effYo, ignoredPhrases, ignoreMap, effIgnoreInlineQuotes));
+    findings.push(...checkSemicolon(filePath, proseEntries, effSemi, ignoredPhrases, ignoreMap, effIgnoreInlineQuotes));
+  }
+  if (hasCat("artifacts")) {
+    findings.push(...checkArtifacts(filePath, proseEntries, isCodeOrData, ext, ignoredPhrases, ignoreMap, effIgnoreInlineQuotes));
+  }
 
   const paraMap = buildParaMap(lines, isCodeOrData, bodyStart);
 
   if (!skipSlop) {
-    if (!isCodeOrData) {
+    if (!isCodeOrData && hasCat("neuroslop")) {
       const bodyEntries = proseEntries.filter(([ln]) => ln > bodyStart);
       findings.push(...checkBoldList(filePath, bodyEntries, profile, ignoredPhrases, ignoreMap));
       findings.push(...checkFinalQuestionChain(filePath, bodyEntries, profile, ignoredPhrases, ignoreMap, commentSepRx));
       findings.push(...checkNominalFragments(filePath, bodyEntries, profile, ignoredPhrases, ignoreMap));
     }
-    findings.push(...checkCapsBand(filePath, proseEntries, isCodeOrData, ignoredPhrases, ignoreMap, effIgnoreInlineQuotes, capsMaxWords));
-    findings.push(...checkNostCluster(filePath, proseEntries, profile, paraMap, ignoredPhrases, ignoreMap, effIgnoreInlineQuotes));
+    if (hasCat("typography")) {
+      findings.push(...checkCapsBand(filePath, proseEntries, isCodeOrData, ignoredPhrases, ignoreMap, effIgnoreInlineQuotes, capsMaxWords));
+    }
+    if (hasCat("neuroslop")) {
+      findings.push(...checkNostCluster(filePath, proseEntries, profile, paraMap, ignoredPhrases, ignoreMap, effIgnoreInlineQuotes));
+    }
+    if (hasCat("taste") && (opts.rules || []).some((r) => r.pack === "taste")) {
+      findings.push(...checkAbstractParagraph(filePath, proseEntries, paraMap, profile, ignoredPhrases, ignoreMap, effIgnoreInlineQuotes, isCodeOrData));
+    }
     const activeRules = (opts.rules || []).filter((r) => {
       if (ignoredIds.has(r.id)) return false;
       return r.profiles.includes(profile);
